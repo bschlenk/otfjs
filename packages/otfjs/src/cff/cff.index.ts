@@ -25,7 +25,7 @@ export class CffIndex {
     )
     const start = this.#offsets[i]
     const length = this.#offsets[i + 1] - start
-    return this.#data.subtable(start, length).u8Array(length)
+    return this.#data.bytes(start, length)
   }
 }
 

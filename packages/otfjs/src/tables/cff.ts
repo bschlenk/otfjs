@@ -11,7 +11,7 @@ import {
 import { type CffIndex, readCffIndex } from '../cff/cff.index.js'
 import type { TableReader } from '../table-reader.js'
 import { utf8Decoder } from '../utils/text.js'
-import { assert } from '../utils/utils.js'
+import { assert, range } from '../utils/utils.js'
 
 export type { CffDict } from '../cff/cff.dict.js'
 export type { CffIndex } from '../cff/cff.index.js'
@@ -78,7 +78,7 @@ export function readCffTable(view: Reader): CffTable {
   if (topDict.FDArray) {
     // CID-keyed: each Font DICT has its own Private DICT
     const fontDicts = readCffIndex(view.subtable(topDict.FDArray[0]))
-    privateDicts = Array.from({ length: fontDicts.count }, (_, i) => {
+    privateDicts = range(fontDicts.count, (i) => {
       const fontDict = readCffDict(
         new Reader(fontDicts.get(i)),
         TOP_DICT_OPERATORS,
@@ -116,9 +116,7 @@ export const CffTableReader: TableReader<CffTable> = {
 }
 
 function readStrings(index: CffIndex) {
-  return Array.from({ length: index.count }, (_, i) =>
-    utf8Decoder.decode(index.get(i)),
-  )
+  return range(index.count, (i) => utf8Decoder.decode(index.get(i)))
 }
 
 /** `Private` is the DICT's size and its offset from the CFF table start. */
