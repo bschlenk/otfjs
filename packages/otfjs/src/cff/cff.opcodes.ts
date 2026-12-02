@@ -3,7 +3,7 @@
 // Appendix A lists every operator.
 
 /** One-byte operators. */
-export enum CharStringOp {
+export const enum CharStringOp {
   hstem = 1,
   vstem = 3,
   vmoveto = 4,
@@ -32,7 +32,7 @@ export enum CharStringOp {
 }
 
 /** Two-byte operators: the second byte, after `CharStringOp.escape`. */
-export enum CharStringEscapeOp {
+export const enum CharStringEscapeOp {
   and = 3,
   or = 4,
   not = 5,
