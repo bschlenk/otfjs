@@ -93,6 +93,13 @@ export function runCharString(
     path.cubicCurveTo({ x: x1, y: y1 }, { x: x2, y: y2 }, { x, y })
   }
 
+  // The curve whose six operands start at stack[k]. Indexing the stack
+  // directly, rather than slicing and spreading, saves an array per curve.
+  const curveAt = (k: number) => {
+    const s = stack
+    curveTo(s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4], s[k + 5])
+  }
+
   // Lines that alternate between horizontal and vertical
   const alternatingLines = (horizontal: boolean) => {
     for (const d of stack) {
@@ -201,14 +208,14 @@ export function runCharString(
 
         case CharStringOp.rrcurveto:
           for (let k = 0; k + 5 < stack.length; k += 6) {
-            curveTo(...six(stack, k))
+            curveAt(k)
           }
           break
 
         case CharStringOp.rcurveline: {
           // curves, then a line
           let k = 0
-          for (; stack.length - k >= 8; k += 6) curveTo(...six(stack, k))
+          for (; stack.length - k >= 8; k += 6) curveAt(k)
           lineTo(stack[k], stack[k + 1])
           break
         }
@@ -217,7 +224,7 @@ export function runCharString(
           // lines, then a curve
           let k = 0
           for (; stack.length - k >= 8; k += 2) lineTo(stack[k], stack[k + 1])
-          curveTo(...six(stack, k))
+          curveAt(k)
           break
         }
 
@@ -286,8 +293,8 @@ export function runCharString(
   const escape = (op: CharStringEscapeOp): boolean => {
     switch (op) {
       case CharStringEscapeOp.flex:
-        curveTo(...six(stack, 0))
-        curveTo(...six(stack, 6))
+        curveAt(0)
+        curveAt(6)
         break
 
       case CharStringEscapeOp.hflex: {
@@ -315,7 +322,7 @@ export function runCharString(
         }
         const d6 = stack[10]
         const [dx6, dy6] = Math.abs(dx) > Math.abs(dy) ? [d6, -dy] : [-dx, d6]
-        curveTo(...six(stack, 0))
+        curveAt(0)
         curveTo(stack[6], stack[7], stack[8], stack[9], dx6, dy6)
         break
       }
@@ -429,15 +436,4 @@ export function subrBias(count: number) {
   if (count < 1240) return 107
   if (count < 33900) return 1131
   return 32768
-}
-
-function six(stack: number[], k: number) {
-  return stack.slice(k, k + 6) as [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ]
 }
