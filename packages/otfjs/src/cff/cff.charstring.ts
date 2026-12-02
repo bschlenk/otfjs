@@ -4,7 +4,7 @@
 import type { PathBuilder } from '../path-builder.js'
 import { assert } from '../utils/utils.js'
 import type { CffIndex } from './cff.index.js'
-import { CharStringEscapeOp, CharStringOp } from './cff.opcodes.js'
+import { CharStringOp } from './cff.opcodes.js'
 
 export interface CharStringContext {
   globalSubrs: CffIndex
@@ -161,7 +161,10 @@ export function runCharString(
         continue
       }
 
-      const op: CharStringOp = b0
+      // Two-byte operators are an escape byte and then a second byte
+      let op: CharStringOp = b0
+      if (op === CharStringOp.escape) op = (op << 8) | code[i++]
+
       switch (op) {
         case CharStringOp.hstem:
         case CharStringOp.vstem:
@@ -274,146 +277,131 @@ export function runCharString(
           ended = true
           break
 
-        case CharStringOp.escape:
-          // arithmetic keeps its result on the stack
-          if (!escape((CharStringOp.escape << 8) | code[i++])) continue
+        case CharStringOp.flex:
+          curveAt(0)
+          curveAt(6)
           break
 
-        // reserved operators
+        case CharStringOp.hflex: {
+          const [dx1, dx2, dy2, dx3, dx4, dx5, dx6] = stack
+          curveTo(dx1, 0, dx2, dy2, dx3, 0)
+          curveTo(dx4, 0, dx5, -dy2, dx6, 0)
+          break
+        }
+
+        case CharStringOp.hflex1: {
+          const [dx1, dy1, dx2, dy2, dx3, dx4, dx5, dy5, dx6] = stack
+          curveTo(dx1, dy1, dx2, dy2, dx3, 0)
+          curveTo(dx4, 0, dx5, dy5, dx6, -(dy1 + dy2 + dy5))
+          break
+        }
+
+        case CharStringOp.flex1: {
+          // the last point moves along whichever axis the curves
+          // moved further along overall, and returns to the start on the other
+          let dx = 0
+          let dy = 0
+          for (let k = 0; k < 10; k += 2) {
+            dx += stack[k]
+            dy += stack[k + 1]
+          }
+          const d6 = stack[10]
+          const [dx6, dy6] = Math.abs(dx) > Math.abs(dy) ? [d6, -dy] : [-dx, d6]
+          curveAt(0)
+          curveTo(stack[6], stack[7], stack[8], stack[9], dx6, dy6)
+          break
+        }
+
+        // Arithmetic and storage leave their results on the stack, so they
+        // continue rather than break, skipping the clear after the switch
+        case CharStringOp.and:
+          binary((a, b) => (a && b ? 1 : 0))
+          continue
+        case CharStringOp.or:
+          binary((a, b) => (a || b ? 1 : 0))
+          continue
+        case CharStringOp.not:
+          stack.push(pop() ? 0 : 1)
+          continue
+        case CharStringOp.abs:
+          stack.push(Math.abs(pop()))
+          continue
+        case CharStringOp.add:
+          binary((a, b) => a + b)
+          continue
+        case CharStringOp.sub:
+          binary((a, b) => a - b)
+          continue
+        case CharStringOp.div:
+          binary((a, b) => a / b)
+          continue
+        case CharStringOp.neg:
+          stack.push(-pop())
+          continue
+        case CharStringOp.eq:
+          binary((a, b) => (a === b ? 1 : 0))
+          continue
+        case CharStringOp.drop:
+          pop()
+          continue
+        case CharStringOp.put: {
+          const index = pop()
+          transient[index] = pop()
+          continue
+        }
+        case CharStringOp.get:
+          stack.push(transient[pop()] ?? 0)
+          continue
+        case CharStringOp.ifelse: {
+          const v2 = pop()
+          const v1 = pop()
+          const s2 = pop()
+          const s1 = pop()
+          stack.push(v1 <= v2 ? s1 : s2)
+          continue
+        }
+        case CharStringOp.random:
+          // any number in (0, 1]. Fixed, so outlines repeat.
+          stack.push(0.5)
+          continue
+        case CharStringOp.mul:
+          binary((a, b) => a * b)
+          continue
+        case CharStringOp.sqrt:
+          stack.push(Math.sqrt(pop()))
+          continue
+        case CharStringOp.dup: {
+          const v = pop()
+          stack.push(v, v)
+          continue
+        }
+        case CharStringOp.exch: {
+          const b = pop()
+          const a = pop()
+          stack.push(b, a)
+          continue
+        }
+        case CharStringOp.index: {
+          const n = Math.max(0, pop())
+          stack.push(stack[stack.length - 1 - n])
+          continue
+        }
+        case CharStringOp.roll: {
+          const j = pop()
+          const n = pop()
+          const items = stack.splice(stack.length - n, n)
+          const shift = ((j % n) + n) % n
+          stack.push(...items.slice(n - shift), ...items.slice(0, n - shift))
+          continue
+        }
+
+        // dotsection (deprecated) and reserved operators
         default:
           break
       }
 
       stack.length = 0
     }
-  }
-
-  // Two-byte operators. Returns whether to clear the stack after: path
-  // operators do, and arithmetic leaves its result there.
-  const escape = (op: CharStringEscapeOp): boolean => {
-    switch (op) {
-      case CharStringEscapeOp.flex:
-        curveAt(0)
-        curveAt(6)
-        break
-
-      case CharStringEscapeOp.hflex: {
-        const [dx1, dx2, dy2, dx3, dx4, dx5, dx6] = stack
-        curveTo(dx1, 0, dx2, dy2, dx3, 0)
-        curveTo(dx4, 0, dx5, -dy2, dx6, 0)
-        break
-      }
-
-      case CharStringEscapeOp.hflex1: {
-        const [dx1, dy1, dx2, dy2, dx3, dx4, dx5, dy5, dx6] = stack
-        curveTo(dx1, dy1, dx2, dy2, dx3, 0)
-        curveTo(dx4, 0, dx5, dy5, dx6, -(dy1 + dy2 + dy5))
-        break
-      }
-
-      case CharStringEscapeOp.flex1: {
-        // the last point moves along whichever axis the curves
-        // moved further along overall, and returns to the start on the other
-        let dx = 0
-        let dy = 0
-        for (let k = 0; k < 10; k += 2) {
-          dx += stack[k]
-          dy += stack[k + 1]
-        }
-        const d6 = stack[10]
-        const [dx6, dy6] = Math.abs(dx) > Math.abs(dy) ? [d6, -dy] : [-dx, d6]
-        curveAt(0)
-        curveTo(stack[6], stack[7], stack[8], stack[9], dx6, dy6)
-        break
-      }
-
-      case CharStringEscapeOp.and:
-        binary((a, b) => (a && b ? 1 : 0))
-        return false
-      case CharStringEscapeOp.or:
-        binary((a, b) => (a || b ? 1 : 0))
-        return false
-      case CharStringEscapeOp.not:
-        stack.push(pop() ? 0 : 1)
-        return false
-      case CharStringEscapeOp.abs:
-        stack.push(Math.abs(pop()))
-        return false
-      case CharStringEscapeOp.add:
-        binary((a, b) => a + b)
-        return false
-      case CharStringEscapeOp.sub:
-        binary((a, b) => a - b)
-        return false
-      case CharStringEscapeOp.div:
-        binary((a, b) => a / b)
-        return false
-      case CharStringEscapeOp.neg:
-        stack.push(-pop())
-        return false
-      case CharStringEscapeOp.eq:
-        binary((a, b) => (a === b ? 1 : 0))
-        return false
-      case CharStringEscapeOp.drop:
-        pop()
-        return false
-      case CharStringEscapeOp.put: {
-        const index = pop()
-        transient[index] = pop()
-        return false
-      }
-      case CharStringEscapeOp.get:
-        stack.push(transient[pop()] ?? 0)
-        return false
-      case CharStringEscapeOp.ifelse: {
-        const v2 = pop()
-        const v1 = pop()
-        const s2 = pop()
-        const s1 = pop()
-        stack.push(v1 <= v2 ? s1 : s2)
-        return false
-      }
-      case CharStringEscapeOp.random:
-        // any number in (0, 1]. Fixed, so outlines repeat.
-        stack.push(0.5)
-        return false
-      case CharStringEscapeOp.mul:
-        binary((a, b) => a * b)
-        return false
-      case CharStringEscapeOp.sqrt:
-        stack.push(Math.sqrt(pop()))
-        return false
-      case CharStringEscapeOp.dup: {
-        const v = pop()
-        stack.push(v, v)
-        return false
-      }
-      case CharStringEscapeOp.exch: {
-        const b = pop()
-        const a = pop()
-        stack.push(b, a)
-        return false
-      }
-      case CharStringEscapeOp.index: {
-        const n = Math.max(0, pop())
-        stack.push(stack[stack.length - 1 - n])
-        return false
-      }
-      case CharStringEscapeOp.roll: {
-        const j = pop()
-        const n = pop()
-        const items = stack.splice(stack.length - n, n)
-        const shift = ((j % n) + n) % n
-        stack.push(...items.slice(n - shift), ...items.slice(0, n - shift))
-        return false
-      }
-
-      // dotsection (deprecated) and reserved operators
-      default:
-        break
-    }
-
-    return true
   }
 
   const binary = (fn: (a: number, b: number) => number) => {

@@ -8,7 +8,7 @@ import {
   subrBias,
 } from './cff.charstring.js'
 import { readCffIndex } from './cff.index.js'
-import { CharStringEscapeOp as Esc, CharStringOp as Op } from './cff.opcodes.js'
+import { CharStringOp as Op } from './cff.opcodes.js'
 import { cffIndex, charString } from './cff-test-utils.js'
 
 describe('runCharString', () => {
@@ -147,7 +147,7 @@ describe('runCharString', () => {
     const { commands } = run(
       charString(
         [0, Op.hmoveto],
-        [1, 1, 1, 1, 1, 1, 1, -1, 1, -1, 1, -1, 50, Esc.flex],
+        [1, 1, 1, 1, 1, 1, 1, -1, 1, -1, 1, -1, 50, Op.flex],
       ),
     )
     expect(commands.slice(1, -1)).toEqual([
@@ -158,7 +158,7 @@ describe('runCharString', () => {
 
   it('draws hflex, keeping both curves level at the ends', () => {
     const { commands } = run(
-      charString([0, Op.hmoveto], [1, 2, 3, 4, 5, 6, 7, Esc.hflex]),
+      charString([0, Op.hmoveto], [1, 2, 3, 4, 5, 6, 7, Op.hflex]),
     )
     expect(commands.slice(1, -1)).toEqual([
       curve(1, 0, 3, 3, 7, 3),
@@ -168,7 +168,7 @@ describe('runCharString', () => {
 
   it('draws hflex1, ending at the starting height', () => {
     const { commands } = run(
-      charString([0, Op.hmoveto], [1, 1, 1, 1, 1, 1, 1, -1, 1, Esc.hflex1]),
+      charString([0, Op.hmoveto], [1, 1, 1, 1, 1, 1, 1, -1, 1, Op.hflex1]),
     )
     expect(commands[2]).toEqual(curve(4, 2, 5, 1, 6, 0))
   })
@@ -177,7 +177,7 @@ describe('runCharString', () => {
     // dx totals 5 and dy totals 1, so the last point moves 7 in x and
     // returns to y = 0
     const { commands } = run(
-      charString([0, Op.hmoveto], [1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 7, Esc.flex1]),
+      charString([0, Op.hmoveto], [1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 7, Op.flex1]),
     )
     expect(commands[2]).toEqual(curve(4, 1, 5, 1, 12, 0))
   })
@@ -256,13 +256,13 @@ describe('runCharString', () => {
   it('leaves arithmetic results on the stack', () => {
     const { commands } = run(
       charString(
-        [2, 3, Esc.add],
-        [10, 4, Esc.sub],
+        [2, 3, Op.add],
+        [10, 4, Op.sub],
         [Op.rmoveto],
-        [6, Esc.dup],
-        [Esc.mul],
-        [9, Esc.sqrt],
-        [Esc.exch],
+        [6, Op.dup],
+        [Op.mul],
+        [9, Op.sqrt],
+        [Op.exch],
         [Op.rlineto],
       ),
     )
@@ -274,7 +274,7 @@ describe('runCharString', () => {
 
   it('stores values with put and get', () => {
     const { commands } = run(
-      charString([7, 0, Esc.put], [0, Esc.get], [0, Op.rmoveto]),
+      charString([7, 0, Op.put], [0, Op.get], [0, Op.rmoveto]),
     )
     expect(commands[0]).toEqual({ type: 'moveTo', x: 7, y: 0 })
   })

@@ -2,12 +2,12 @@
 
 import { concatBytes, Writer } from '@otfjs/buffer'
 
-import { CharStringEscapeOp, CharStringOp } from './cff.opcodes.js'
+import { CharStringOp } from './cff.opcodes.js'
 
 /** Operands, then the operator that takes them. */
 export type CharStringOperation = [
   ...operands: number[],
-  operator: CharStringOp | CharStringEscapeOp,
+  operator: CharStringOp,
 ]
 
 /**

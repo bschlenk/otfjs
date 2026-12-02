@@ -2,7 +2,6 @@
 // https://adobe-type-tools.github.io/font-tech-notes/pdfs/5177.Type2.pdf
 // Appendix A lists every operator.
 
-/** One-byte operators. */
 export const enum CharStringOp {
   hstem = 1,
   vstem = 3,
@@ -13,7 +12,7 @@ export const enum CharStringOp {
   rrcurveto = 8,
   callsubr = 10,
   return = 11,
-  /** Prefix of the two-byte operators in `CharStringEscapeOp`. */
+  /** The first byte of every two-byte operator. */
   escape = 12,
   endchar = 14,
   hstemhm = 18,
@@ -29,15 +28,9 @@ export const enum CharStringOp {
   callgsubr = 29,
   vhcurveto = 30,
   hvcurveto = 31,
-}
 
-/**
- * Two-byte operators: `CharStringOp.escape` and then a second byte. Each
- * value is both bytes, so `and`, the bytes `12 3`, is `0x0c03`. That keeps
- * them distinct from the one-byte operators, which reuse the same second
- * bytes.
- */
-export const enum CharStringEscapeOp {
+  // Two-byte operators, written as the escape byte and then a second
+  // byte. Each value is both bytes: `and`, the bytes `12 3`, is `0x0c03`.
   and = 0x0c03,
   or = 0x0c04,
   not = 0x0c05,
