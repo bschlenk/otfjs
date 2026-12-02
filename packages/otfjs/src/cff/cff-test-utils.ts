@@ -4,74 +4,35 @@ import { concatBytes, Writer } from '@otfjs/buffer'
 
 import { CharStringEscapeOp, CharStringOp } from './cff.opcodes.js'
 
-/** Each operator's bytes, by its name in the spec. */
-const OPERATORS = {
-  hstem: [CharStringOp.hstem],
-  vstem: [CharStringOp.vstem],
-  vmoveto: [CharStringOp.vmoveto],
-  rlineto: [CharStringOp.rlineto],
-  hlineto: [CharStringOp.hlineto],
-  vlineto: [CharStringOp.vlineto],
-  rrcurveto: [CharStringOp.rrcurveto],
-  callsubr: [CharStringOp.callsubr],
-  return: [CharStringOp.return],
-  endchar: [CharStringOp.endchar],
-  hstemhm: [CharStringOp.hstemhm],
-  hintmask: [CharStringOp.hintmask],
-  cntrmask: [CharStringOp.cntrmask],
-  rmoveto: [CharStringOp.rmoveto],
-  hmoveto: [CharStringOp.hmoveto],
-  vstemhm: [CharStringOp.vstemhm],
-  rcurveline: [CharStringOp.rcurveline],
-  rlinecurve: [CharStringOp.rlinecurve],
-  vvcurveto: [CharStringOp.vvcurveto],
-  hhcurveto: [CharStringOp.hhcurveto],
-  callgsubr: [CharStringOp.callgsubr],
-  vhcurveto: [CharStringOp.vhcurveto],
-  hvcurveto: [CharStringOp.hvcurveto],
-  and: [CharStringOp.escape, CharStringEscapeOp.and],
-  or: [CharStringOp.escape, CharStringEscapeOp.or],
-  not: [CharStringOp.escape, CharStringEscapeOp.not],
-  abs: [CharStringOp.escape, CharStringEscapeOp.abs],
-  add: [CharStringOp.escape, CharStringEscapeOp.add],
-  sub: [CharStringOp.escape, CharStringEscapeOp.sub],
-  div: [CharStringOp.escape, CharStringEscapeOp.div],
-  neg: [CharStringOp.escape, CharStringEscapeOp.neg],
-  eq: [CharStringOp.escape, CharStringEscapeOp.eq],
-  drop: [CharStringOp.escape, CharStringEscapeOp.drop],
-  put: [CharStringOp.escape, CharStringEscapeOp.put],
-  get: [CharStringOp.escape, CharStringEscapeOp.get],
-  ifelse: [CharStringOp.escape, CharStringEscapeOp.ifelse],
-  random: [CharStringOp.escape, CharStringEscapeOp.random],
-  mul: [CharStringOp.escape, CharStringEscapeOp.mul],
-  sqrt: [CharStringOp.escape, CharStringEscapeOp.sqrt],
-  dup: [CharStringOp.escape, CharStringEscapeOp.dup],
-  exch: [CharStringOp.escape, CharStringEscapeOp.exch],
-  index: [CharStringOp.escape, CharStringEscapeOp.index],
-  roll: [CharStringOp.escape, CharStringEscapeOp.roll],
-  hflex: [CharStringOp.escape, CharStringEscapeOp.hflex],
-  flex: [CharStringOp.escape, CharStringEscapeOp.flex],
-  hflex1: [CharStringOp.escape, CharStringEscapeOp.hflex1],
-  flex1: [CharStringOp.escape, CharStringEscapeOp.flex1],
-} satisfies Record<string, number[]>
-
-type OperatorName = keyof typeof OPERATORS
+/** Operands, then the operator that takes them. */
+export type CharStringOperation = [
+  ...operands: number[],
+  operator: CharStringOp | CharStringEscapeOp,
+]
 
 /**
- * Encode a charstring. Numbers are operands, strings are operators, and
- * arrays are raw bytes, like a hintmask's mask.
+ * Encode a charstring from its operations, like
+ * `[10, 20, CharStringOp.rmoveto]`. A `Uint8Array` is written as is, for
+ * the mask bytes that follow a hintmask.
  */
-export function charString(...items: (number | OperatorName | number[])[]) {
+export function charString(
+  ...items: (CharStringOperation | Uint8Array)[]
+): Uint8Array {
   const bytes: number[] = []
 
   for (const item of items) {
-    if (Array.isArray(item)) {
+    if (item instanceof Uint8Array) {
       bytes.push(...item)
-    } else if (typeof item === 'string') {
-      bytes.push(...OPERATORS[item])
-    } else {
-      bytes.push(...encodeOperand(item))
+      continue
     }
+
+    const operator = item.at(-1)!
+    for (let i = 0; i < item.length - 1; ++i) {
+      bytes.push(...encodeOperand(item[i]))
+    }
+    // Two-byte operators are above 0xff, holding both bytes
+    if (operator > 0xff) bytes.push(operator >> 8, operator & 0xff)
+    else bytes.push(operator)
   }
 
   return new Uint8Array(bytes)

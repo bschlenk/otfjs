@@ -276,7 +276,7 @@ export function runCharString(
 
         case CharStringOp.escape:
           // arithmetic keeps its result on the stack
-          if (!escape(code[i++])) continue
+          if (!escape((CharStringOp.escape << 8) | code[i++])) continue
           break
 
         // reserved operators

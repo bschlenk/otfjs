@@ -31,30 +31,35 @@ export const enum CharStringOp {
   hvcurveto = 31,
 }
 
-/** Two-byte operators: the second byte, after `CharStringOp.escape`. */
+/**
+ * Two-byte operators: `CharStringOp.escape` and then a second byte. Each
+ * value is both bytes, so `and`, the bytes `12 3`, is `0x0c03`. That keeps
+ * them distinct from the one-byte operators, which reuse the same second
+ * bytes.
+ */
 export const enum CharStringEscapeOp {
-  and = 3,
-  or = 4,
-  not = 5,
-  abs = 9,
-  add = 10,
-  sub = 11,
-  div = 12,
-  neg = 14,
-  eq = 15,
-  drop = 18,
-  put = 20,
-  get = 21,
-  ifelse = 22,
-  random = 23,
-  mul = 24,
-  sqrt = 26,
-  dup = 27,
-  exch = 28,
-  index = 29,
-  roll = 30,
-  hflex = 34,
-  flex = 35,
-  hflex1 = 36,
-  flex1 = 37,
+  and = 0x0c03,
+  or = 0x0c04,
+  not = 0x0c05,
+  abs = 0x0c09,
+  add = 0x0c0a,
+  sub = 0x0c0b,
+  div = 0x0c0c,
+  neg = 0x0c0e,
+  eq = 0x0c0f,
+  drop = 0x0c12,
+  put = 0x0c14,
+  get = 0x0c15,
+  ifelse = 0x0c16,
+  random = 0x0c17,
+  mul = 0x0c18,
+  sqrt = 0x0c1a,
+  dup = 0x0c1b,
+  exch = 0x0c1c,
+  index = 0x0c1d,
+  roll = 0x0c1e,
+  hflex = 0x0c22,
+  flex = 0x0c23,
+  hflex1 = 0x0c24,
+  flex1 = 0x0c25,
 }

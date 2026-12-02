@@ -2,6 +2,7 @@ import { Reader } from '@otfjs/buffer'
 import { describe, expect, it } from 'vitest'
 
 import { readCffDict, TOP_DICT_OPERATORS } from '../cff/cff.dict.js'
+import { CharStringOp as Op } from '../cff/cff.opcodes.js'
 import { cffTable, charString } from '../cff/cff-test-utils.js'
 import { getGlyph } from '../fns/get-glyph.js'
 import { Font } from '../font.js'
@@ -11,15 +12,22 @@ import { headTable, hheaTable, hmtxTable, maxpTable } from '../test-utils.js'
 import { readCffTable } from './cff.js'
 
 // A square drawn by a local subroutine, after a width of 200 + nominal
-const square = charString(200, 100, 0, 'rmoveto', -107, 'callsubr', 'endchar')
-const squareSubr = charString(400, 0, 0, 400, -400, 0, 'rlineto', 'return')
+const square = charString(
+  [200, 100, 0, Op.rmoveto],
+  [-107, Op.callsubr],
+  [Op.endchar],
+)
+const squareSubr = charString(
+  [400, 0, 0, 400, -400, 0, Op.rlineto],
+  [Op.return],
+)
 
 describe('readCffTable', () => {
   it('reads the INDEXes and Private DICT', () => {
     const cff = readCffTable(
       new Reader(
         cffTable({
-          charStrings: [charString('endchar'), square],
+          charStrings: [charString([Op.endchar]), square],
           private: {
             subrs: [squareSubr],
             defaultWidthX: 500,
@@ -46,7 +54,7 @@ describe('readCffTable', () => {
     const cff = readCffTable(
       new Reader(
         cffTable({
-          charStrings: [charString('endchar'), square, square],
+          charStrings: [charString([Op.endchar]), square, square],
           fds: [
             { nominalWidthX: 1 },
             { nominalWidthX: 2, subrs: [squareSubr] },
@@ -85,7 +93,7 @@ describe('readCffDict', () => {
 describe('getGlyph with CFF outlines', () => {
   it('runs the charstring and takes the advance from hmtx', () => {
     const font = cffFont({
-      charStrings: [charString('endchar'), square],
+      charStrings: [charString([Op.endchar]), square],
       private: { subrs: [squareSubr] },
     })
 
@@ -113,7 +121,7 @@ describe('getGlyph with CFF outlines', () => {
     const font = cffFont({
       // a curve from (0, 0) to (100, 0) through control points at y = 100
       charStrings: [
-        charString(0, 0, 'rmoveto', 0, 100, 100, 0, 0, -100, 'rrcurveto'),
+        charString([0, 0, Op.rmoveto], [0, 100, 100, 0, 0, -100, Op.rrcurveto]),
       ],
       private: {},
     })
@@ -126,7 +134,10 @@ describe('getGlyph with CFF outlines', () => {
   })
 
   it('gives empty glyphs zero bounds', () => {
-    const font = cffFont({ charStrings: [charString('endchar')], private: {} })
+    const font = cffFont({
+      charStrings: [charString([Op.endchar])],
+      private: {},
+    })
     expect(getGlyph(font, 0)).toMatchObject({
       commands: [],
       xMin: 0,
@@ -137,12 +148,16 @@ describe('getGlyph with CFF outlines', () => {
   })
 
   it('uses each glyph’s own Private DICT in CID-keyed fonts', () => {
-    const offset = charString(200, 'hmoveto', -107, 'callsubr', 'endchar')
+    const offset = charString(
+      [200, Op.hmoveto],
+      [-107, Op.callsubr],
+      [Op.endchar],
+    )
     const font = cffFont({
       charStrings: [offset, offset],
       fds: [
-        { subrs: [charString(10, 0, 'rlineto', 'return')] },
-        { subrs: [charString(0, 10, 'rlineto', 'return')] },
+        { subrs: [charString([10, 0, Op.rlineto], [Op.return])] },
+        { subrs: [charString([0, 10, Op.rlineto], [Op.return])] },
       ],
       fdSelect: [0, 1],
     })
@@ -160,7 +175,7 @@ describe('getGlyph with CFF outlines', () => {
 
   it('is what Font.getTable reads', () => {
     const data = cffFontData({
-      charStrings: [charString('endchar')],
+      charStrings: [charString([Op.endchar])],
       private: {},
     })
     expect(new Font(data).getTable('CFF ').charStrings.count).toBe(1)
