@@ -65,10 +65,8 @@ export function readCffDict(
       dict[operators[op] ?? `op${op}`] = operands
       operands = []
     } else if (b0 === 28) {
-      // 16-bit integer
       operands.push(view.i16())
     } else if (b0 === 29) {
-      // 32-bit integer
       operands.push(view.i32())
     } else if (b0 === 30) {
       operands.push(readRealNumber(view))
