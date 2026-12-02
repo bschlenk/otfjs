@@ -1,8 +1,9 @@
 import { createElement, type JSX, type ReactElement, useState } from 'react'
 import clsx from 'clsx'
 import {
+  type CffGlyph,
   Font,
-  GlyfSimple,
+  type GlyfGlyph,
   Glyph,
   glyphToColorSvg,
   type Node as SvgNode,
@@ -17,69 +18,33 @@ import glyfStyles from './glyf-view.module.css'
 
 type GlyfMode = 'outline' | 'hinting' | 'debug'
 
+const GLYF_MODES: [GlyfMode, string][] = [
+  ['outline', 'Outline'],
+  ['hinting', 'Hinting'],
+  ['debug', 'Debug'],
+]
+
 export function GlyfView({ font }: { font: Font }) {
   const [glyfId, setGlyfId] = useState<number | null>(null)
   const [mode, setMode] = useState<GlyfMode>('hinting')
-
-  const head = font.getTable('head')
 
   if (glyfId === null) {
     return <AllGlyfView font={font} onClick={(i) => setGlyfId(i)} />
   }
 
-  const glyph = font.getGlyph(glyfId) as GlyfSimple
+  const glyph = font.getGlyph(glyfId)
+  const onBack = () => setGlyfId(null)
 
-  return (
-    <div className={glyfStyles.glyphDetail}>
-      <div className={glyfStyles.glyphDetailHeader}>
-        <button
-          className={glyfStyles.backButton}
-          onClick={() => setGlyfId(null)}
-        >
-          ← Back
-        </button>
-        <div className={glyfStyles.modeTabs}>
-          <button
-            className={clsx(glyfStyles.modeTab, {
-              [glyfStyles.modeTabActive]: mode === 'outline',
-            })}
-            onClick={() => setMode('outline')}
-          >
-            Outline
-          </button>
-          <button
-            className={clsx(glyfStyles.modeTab, {
-              [glyfStyles.modeTabActive]: mode === 'hinting',
-            })}
-            onClick={() => setMode('hinting')}
-          >
-            Hinting
-          </button>
-          <button
-            className={clsx(glyfStyles.modeTab, {
-              [glyfStyles.modeTabActive]: mode === 'debug',
-            })}
-            onClick={() => setMode('debug')}
-          >
-            Debug
-          </button>
-        </div>
-      </div>
-
-      <div className={glyfStyles.glyphDetailBody}>
-        {mode === 'outline' ?
-          <GlyphEditor glyph={glyph} upem={head.unitsPerEm} />
-        : mode === 'hinting' ?
-          <HintingView font={font} glyphId={glyfId} onGlyphChange={setGlyfId} />
-        : <HintingDebug
-            font={font}
-            glyphId={glyfId}
-            onGlyphChange={setGlyfId}
-          />
-        }
-      </div>
-    </div>
-  )
+  return glyph.type === 'cff' ?
+      <CffGlyphDetail font={font} glyph={glyph} onBack={onBack} />
+    : <GlyfGlyphDetail
+        font={font}
+        glyph={glyph}
+        mode={mode}
+        onModeChange={setMode}
+        onGlyphChange={setGlyfId}
+        onBack={onBack}
+      />
 }
 
 export function AllGlyfView({
@@ -98,8 +63,6 @@ export function AllGlyfView({
   const height = head.unitsPerEm
 
   for (const glyph of font.glyphs()) {
-    if (!glyph.points) continue
-
     svgs.push(
       <button
         key={glyph.id}
@@ -205,6 +168,100 @@ function nodeToElement(node: SvgNode, key: number): ReactElement {
 /** React wants camelCase SVG attributes, like `stopColor` for `stop-color`. */
 function reactPropName(name: string) {
   return name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())
+}
+
+interface GlyphDetailProps<G extends Glyph> {
+  font: Font
+  glyph: G
+  onBack: () => void
+}
+
+/** CFF outlines have no TrueType points or instructions to edit or hint. */
+function CffGlyphDetail({ font, glyph, onBack }: GlyphDetailProps<CffGlyph>) {
+  const head = font.getTable('head')
+
+  return (
+    <div className={glyfStyles.glyphDetail}>
+      <div className={glyfStyles.glyphDetailHeader}>
+        <BackButton onClick={onBack} />
+      </div>
+      <div
+        className={glyfStyles.glyphDetailBody}
+        style={{ '--glyph-height': '400px' }}
+      >
+        <SvgGlyph
+          glyph={glyph}
+          font={font}
+          height={head.unitsPerEm}
+          palette={0}
+        />
+      </div>
+    </div>
+  )
+}
+
+interface GlyfGlyphDetailProps extends GlyphDetailProps<GlyfGlyph> {
+  mode: GlyfMode
+  onModeChange: (mode: GlyfMode) => void
+  onGlyphChange: (id: number) => void
+}
+
+function GlyfGlyphDetail({
+  font,
+  glyph,
+  mode,
+  onModeChange,
+  onGlyphChange,
+  onBack,
+}: GlyfGlyphDetailProps) {
+  const head = font.getTable('head')
+
+  return (
+    <div className={glyfStyles.glyphDetail}>
+      <div className={glyfStyles.glyphDetailHeader}>
+        <BackButton onClick={onBack} />
+        <div className={glyfStyles.modeTabs}>
+          {GLYF_MODES.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={clsx(glyfStyles.modeTab, {
+                [glyfStyles.modeTabActive]: mode === value,
+              })}
+              onClick={() => onModeChange(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className={glyfStyles.glyphDetailBody}>
+        {mode === 'outline' ?
+          <GlyphEditor glyph={glyph} upem={head.unitsPerEm} />
+        : mode === 'hinting' ?
+          <HintingView
+            font={font}
+            glyphId={glyph.id}
+            onGlyphChange={onGlyphChange}
+          />
+        : <HintingDebug
+            font={font}
+            glyphId={glyph.id}
+            onGlyphChange={onGlyphChange}
+          />
+        }
+      </div>
+    </div>
+  )
+}
+
+function BackButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className={glyfStyles.backButton} onClick={onClick}>
+      ← Back
+    </button>
+  )
 }
 
 /*

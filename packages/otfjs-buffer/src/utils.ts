@@ -55,3 +55,17 @@ export function asUint8Array(
       )
     : new Uint8Array(data, offset, length)
 }
+
+/** Join byte arrays end to end into a new array. */
+export function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  let length = 0
+  for (const p of parts) length += p.length
+
+  const out = new Uint8Array(length)
+  let offset = 0
+  for (const p of parts) {
+    out.set(p, offset)
+    offset += p.length
+  }
+  return out
+}
