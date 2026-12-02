@@ -1,6 +1,7 @@
 import { readCffOutline } from '../cff/cff.outline.js'
 import type { FontHandle } from '../font-handle.js'
 import { CffTableReader, CffTag } from '../tables/cff.js'
+import { GlyfTag } from '../tables/glyf.js'
 import { HmtxTableReader } from '../tables/hmtx.js'
 import type { Glyph } from '../types.js'
 import { flattenGlyf } from './flatten-glyf.js'
@@ -19,7 +20,9 @@ export function getGlyph(font: FontHandle, id: number): Glyph {
     hmtx.longHorMetrics[id] ??
     hmtx.longHorMetrics[hmtx.longHorMetrics.length - 1]
 
-  if (font.hasTable(CffTag) && !font.hasTable('glyf')) {
+  // A font should have one or the other, but if a broken font has both,
+  // prefer glyf, as the glyf path has always done
+  if (font.hasTable(CffTag) && !font.hasTable(GlyfTag)) {
     const { outline } = readCffOutline(font.readTable(CffTableReader), id)
     return { ...outline, id, advanceWidth }
   }
