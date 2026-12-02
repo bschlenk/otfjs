@@ -1,3 +1,8 @@
+// CFF DICTs: operands followed by the operator they belong to.
+// https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf
+// Section 4, "DICT Data", covers the encoding. Section 9 lists the Top DICT
+// operators, and section 15 the Private DICT operators.
+
 import type { Reader } from '@otfjs/buffer'
 
 import { highNibble, lowNibble } from '../utils/bit.js'
@@ -10,7 +15,10 @@ import { assert } from '../utils/utils.js'
  */
 export type CffDict = Record<string, number[]>
 
-/** Operators of Top DICTs and the Font DICTs of CID-keyed fonts. */
+/**
+ * Operators of Top DICTs and the Font DICTs of CID-keyed fonts. Two-byte
+ * operators, `12 n`, are keyed as `1200 + n`.
+ */
 // prettier-ignore
 export const TOP_DICT_OPERATORS: Record<number, string> = {
   0: 'version', 1: 'Notice', 2: 'FullName', 3: 'FamilyName', 4: 'Weight',
@@ -50,21 +58,28 @@ export function readCffDict(
   while (!view.done()) {
     const b0 = view.u8()
 
+    // Section 4 of the spec gives these operand encodings
     if (b0 <= 21) {
+      // An operator, or with 12 the first byte of a two-byte one
       const op = b0 === 12 ? 1200 + view.u8() : b0
       dict[operators[op] ?? `op${op}`] = operands
       operands = []
     } else if (b0 === 28) {
+      // 16-bit integer
       operands.push(view.i16())
     } else if (b0 === 29) {
+      // 32-bit integer
       operands.push(view.i32())
     } else if (b0 === 30) {
       operands.push(readRealNumber(view))
     } else if (b0 >= 32 && b0 <= 246) {
+      // Small integers fit in one byte, from -107 to 107
       operands.push(b0 - 139)
     } else if (b0 >= 247 && b0 <= 250) {
+      // 108 to 1131 in two bytes
       operands.push((b0 - 247) * 256 + view.u8() + 108)
     } else if (b0 >= 251 && b0 <= 254) {
+      // -1131 to -108 in two bytes
       operands.push(-(b0 - 251) * 256 - view.u8() - 108)
     } else {
       throw new Error(`Reserved CFF DICT byte ${b0}`)
@@ -74,7 +89,10 @@ export function readCffDict(
   return dict
 }
 
-/** A real number operand: nibbles of digits, ending in 0xf. */
+/**
+ * A real number operand: nibbles of digits, ending in 0xf. Section 4 of
+ * the spec gives each nibble's meaning.
+ */
 function readRealNumber(view: Reader) {
   let s = ''
 
