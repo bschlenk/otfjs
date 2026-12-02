@@ -1,6 +1,6 @@
 // Encoders for building CFF data in tests. Not exported from the package.
 
-import { Writer } from '@otfjs/buffer'
+import { concatBytes, Writer } from '@otfjs/buffer'
 
 // prettier-ignore
 const OPERATORS: Record<string, number | [12, number]> = {
@@ -172,7 +172,7 @@ export function cffTable(
     topOffsets = [charStringsOffset, ...privateLocations[0]]
   }
 
-  return concat([
+  return concatBytes([
     header,
     names,
     topDictFor(topOffsets),
@@ -220,14 +220,4 @@ function encodeOperand(v: number): number[] {
     return [(u >> 8) + 251, u & 0xff]
   }
   return [28, (v >> 8) & 0xff, v & 0xff]
-}
-
-function concat(parts: Uint8Array[]) {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-  let offset = 0
-  for (const p of parts) {
-    out.set(p, offset)
-    offset += p.length
-  }
-  return out
 }
