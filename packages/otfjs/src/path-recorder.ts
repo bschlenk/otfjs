@@ -124,6 +124,11 @@ function cubicExtrema(p0: number, p1: number, p2: number, p3: number) {
   const c = p1 - p0
 
   const roots: number[] = []
+  // With a at or near 0 the derivative is linear. The quadratic formula
+  // would divide by 2a, so solve b t + c = 0 instead. The tolerance absorbs
+  // rounding error when a should cancel to exactly 0. Font coordinates are
+  // integers or 16.16 fixed point, so a truly nonzero a is at least 2^-16,
+  // far above the tolerance.
   if (Math.abs(a) < 1e-12) {
     if (b !== 0) roots.push(-c / b)
   } else {
