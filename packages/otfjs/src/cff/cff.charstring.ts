@@ -4,6 +4,7 @@
 import type { PathBuilder } from '../path-builder.js'
 import { assert } from '../utils/utils.js'
 import type { CffIndex } from './cff.index.js'
+import { CharStringEscapeOp, CharStringOp } from './cff.opcodes.js'
 
 export interface CharStringContext {
   globalSubrs: CffIndex
@@ -18,6 +19,9 @@ export interface CharStringContext {
 // The spec's limits
 const MAX_STACK = 48
 const MAX_SUBR_DEPTH = 10
+
+/** Not an operator: a 16-bit integer operand follows. */
+const SHORTINT = 28
 
 /**
  * Run a glyph's charstring, drawing its outline into `path`. Returns the
@@ -124,9 +128,9 @@ export function runCharString(
       const b0 = code[i++]
 
       // Operands
-      if (b0 >= 32 || b0 === 28) {
+      if (b0 >= 32 || b0 === SHORTINT) {
         let v: number
-        if (b0 === 28) {
+        if (b0 === SHORTINT) {
           v = ((code[i] << 24) >> 16) | code[i + 1]
           i += 2
         } else if (b0 <= 246) {
@@ -150,74 +154,74 @@ export function runCharString(
         continue
       }
 
-      switch (b0) {
-        case 1: // hstem
-        case 3: // vstem
-        case 18: // hstemhm
-        case 23: // vstemhm
+      const op: CharStringOp = b0
+      switch (op) {
+        case CharStringOp.hstem:
+        case CharStringOp.vstem:
+        case CharStringOp.hstemhm:
+        case CharStringOp.vstemhm:
           addStems()
           break
 
-        case 19: // hintmask
-        case 20: // cntrmask
+        case CharStringOp.hintmask:
+        case CharStringOp.cntrmask:
           // Operands here are vstems with the hm left off
           addStems()
           i += (stems + 7) >> 3
           break
 
-        case 21: // rmoveto
+        case CharStringOp.rmoveto:
           takeWidth(stack.length > 2)
           moveTo(stack[0], stack[1])
           break
 
-        case 22: // hmoveto
+        case CharStringOp.hmoveto:
           takeWidth(stack.length > 1)
           moveTo(stack[0], 0)
           break
 
-        case 4: // vmoveto
+        case CharStringOp.vmoveto:
           takeWidth(stack.length > 1)
           moveTo(0, stack[0])
           break
 
-        case 5: // rlineto
+        case CharStringOp.rlineto:
           for (let k = 0; k + 1 < stack.length; k += 2) {
             lineTo(stack[k], stack[k + 1])
           }
           break
 
-        case 6: // hlineto
+        case CharStringOp.hlineto:
           alternatingLines(true)
           break
 
-        case 7: // vlineto
+        case CharStringOp.vlineto:
           alternatingLines(false)
           break
 
-        case 8: // rrcurveto
+        case CharStringOp.rrcurveto:
           for (let k = 0; k + 5 < stack.length; k += 6) {
             curveTo(...six(stack, k))
           }
           break
 
-        case 24: {
-          // rcurveline: curves, then a line
+        case CharStringOp.rcurveline: {
+          // curves, then a line
           let k = 0
           for (; stack.length - k >= 8; k += 6) curveTo(...six(stack, k))
           lineTo(stack[k], stack[k + 1])
           break
         }
 
-        case 25: {
-          // rlinecurve: lines, then a curve
+        case CharStringOp.rlinecurve: {
+          // lines, then a curve
           let k = 0
           for (; stack.length - k >= 8; k += 2) lineTo(stack[k], stack[k + 1])
           curveTo(...six(stack, k))
           break
         }
 
-        case 26: {
-          // vvcurveto
+        case CharStringOp.vvcurveto: {
           let k = 0
           let dx1 = stack.length % 2 === 1 ? stack[k++] : 0
           for (; k + 3 < stack.length; k += 4) {
@@ -227,8 +231,7 @@ export function runCharString(
           break
         }
 
-        case 27: {
-          // hhcurveto
+        case CharStringOp.hhcurveto: {
           let k = 0
           let dy1 = stack.length % 2 === 1 ? stack[k++] : 0
           for (; k + 3 < stack.length; k += 4) {
@@ -238,34 +241,33 @@ export function runCharString(
           break
         }
 
-        case 30: // vhcurveto
+        case CharStringOp.vhcurveto:
           alternatingCurves(false)
           break
 
-        case 31: // hvcurveto
+        case CharStringOp.hvcurveto:
           alternatingCurves(true)
           break
 
-        case 10: {
-          // callsubr
+        case CharStringOp.callsubr: {
           assert(ctx.localSubrs !== null, 'CFF callsubr without local subrs')
           execute(ctx.localSubrs.get(pop() + localBias), depth + 1)
           continue
         }
 
-        case 29: // callgsubr
+        case CharStringOp.callgsubr:
           execute(ctx.globalSubrs.get(pop() + globalBias), depth + 1)
           continue
 
-        case 11: // return
+        case CharStringOp.return:
           return
 
-        case 14: // endchar
+        case CharStringOp.endchar:
           takeWidth(stack.length === 1 || stack.length === 5)
           ended = true
           break
 
-        case 12:
+        case CharStringOp.escape:
           // arithmetic keeps its result on the stack
           if (!escape(code[i++])) continue
           break
@@ -281,31 +283,29 @@ export function runCharString(
 
   // Two-byte operators. Returns whether to clear the stack after: path
   // operators do, and arithmetic leaves its result there.
-  const escape = (b1: number): boolean => {
-    switch (b1) {
-      case 35: // flex
+  const escape = (op: CharStringEscapeOp): boolean => {
+    switch (op) {
+      case CharStringEscapeOp.flex:
         curveTo(...six(stack, 0))
         curveTo(...six(stack, 6))
         break
 
-      case 34: {
-        // hflex
+      case CharStringEscapeOp.hflex: {
         const [dx1, dx2, dy2, dx3, dx4, dx5, dx6] = stack
         curveTo(dx1, 0, dx2, dy2, dx3, 0)
         curveTo(dx4, 0, dx5, -dy2, dx6, 0)
         break
       }
 
-      case 36: {
-        // hflex1
+      case CharStringEscapeOp.hflex1: {
         const [dx1, dy1, dx2, dy2, dx3, dx4, dx5, dy5, dx6] = stack
         curveTo(dx1, dy1, dx2, dy2, dx3, 0)
         curveTo(dx4, 0, dx5, dy5, dx6, -(dy1 + dy2 + dy5))
         break
       }
 
-      case 37: {
-        // flex1: the last point moves along whichever axis the curves
+      case CharStringEscapeOp.flex1: {
+        // the last point moves along whichever axis the curves
         // moved further along overall, and returns to the start on the other
         let dx = 0
         let dy = 0
@@ -320,47 +320,45 @@ export function runCharString(
         break
       }
 
-      case 3: // and
+      case CharStringEscapeOp.and:
         binary((a, b) => (a && b ? 1 : 0))
         return false
-      case 4: // or
+      case CharStringEscapeOp.or:
         binary((a, b) => (a || b ? 1 : 0))
         return false
-      case 5: // not
+      case CharStringEscapeOp.not:
         stack.push(pop() ? 0 : 1)
         return false
-      case 9: // abs
+      case CharStringEscapeOp.abs:
         stack.push(Math.abs(pop()))
         return false
-      case 10: // add
+      case CharStringEscapeOp.add:
         binary((a, b) => a + b)
         return false
-      case 11: // sub
+      case CharStringEscapeOp.sub:
         binary((a, b) => a - b)
         return false
-      case 12: // div
+      case CharStringEscapeOp.div:
         binary((a, b) => a / b)
         return false
-      case 14: // neg
+      case CharStringEscapeOp.neg:
         stack.push(-pop())
         return false
-      case 15: // eq
+      case CharStringEscapeOp.eq:
         binary((a, b) => (a === b ? 1 : 0))
         return false
-      case 18: // drop
+      case CharStringEscapeOp.drop:
         pop()
         return false
-      case 20: {
-        // put
+      case CharStringEscapeOp.put: {
         const index = pop()
         transient[index] = pop()
         return false
       }
-      case 21: // get
+      case CharStringEscapeOp.get:
         stack.push(transient[pop()] ?? 0)
         return false
-      case 22: {
-        // ifelse
+      case CharStringEscapeOp.ifelse: {
         const v2 = pop()
         const v1 = pop()
         const s2 = pop()
@@ -368,36 +366,33 @@ export function runCharString(
         stack.push(v1 <= v2 ? s1 : s2)
         return false
       }
-      case 23: // random: any number in (0, 1]. Fixed, so outlines repeat.
+      case CharStringEscapeOp.random:
+        // any number in (0, 1]. Fixed, so outlines repeat.
         stack.push(0.5)
         return false
-      case 24: // mul
+      case CharStringEscapeOp.mul:
         binary((a, b) => a * b)
         return false
-      case 26: // sqrt
+      case CharStringEscapeOp.sqrt:
         stack.push(Math.sqrt(pop()))
         return false
-      case 27: {
-        // dup
+      case CharStringEscapeOp.dup: {
         const v = pop()
         stack.push(v, v)
         return false
       }
-      case 28: {
-        // exch
+      case CharStringEscapeOp.exch: {
         const b = pop()
         const a = pop()
         stack.push(b, a)
         return false
       }
-      case 29: {
-        // index
+      case CharStringEscapeOp.index: {
         const n = Math.max(0, pop())
         stack.push(stack[stack.length - 1 - n])
         return false
       }
-      case 30: {
-        // roll
+      case CharStringEscapeOp.roll: {
         const j = pop()
         const n = pop()
         const items = stack.splice(stack.length - n, n)

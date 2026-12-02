@@ -2,20 +2,7 @@
 
 import { concatBytes, Writer } from '@otfjs/buffer'
 
-// prettier-ignore
-const OPERATORS: Record<string, number | [12, number]> = {
-  hstem: 1, vstem: 3, vmoveto: 4, rlineto: 5, hlineto: 6, vlineto: 7,
-  rrcurveto: 8, callsubr: 10, return: 11, endchar: 14, hstemhm: 18,
-  hintmask: 19, cntrmask: 20, rmoveto: 21, hmoveto: 22, vstemhm: 23,
-  rcurveline: 24, rlinecurve: 25, vvcurveto: 26, hhcurveto: 27,
-  callgsubr: 29, vhcurveto: 30, hvcurveto: 31,
-  and: [12, 3], or: [12, 4], not: [12, 5], abs: [12, 9], add: [12, 10],
-  sub: [12, 11], div: [12, 12], neg: [12, 14], eq: [12, 15], drop: [12, 18],
-  put: [12, 20], get: [12, 21], ifelse: [12, 22], mul: [12, 24],
-  sqrt: [12, 26], dup: [12, 27], exch: [12, 28], index: [12, 29],
-  roll: [12, 30], hflex: [12, 34], flex: [12, 35], hflex1: [12, 36],
-  flex1: [12, 37],
-}
+import { CharStringEscapeOp, CharStringOp } from './cff.opcodes.js'
 
 /**
  * Encode a charstring. Numbers are operands, strings are operators, and
@@ -28,9 +15,7 @@ export function charString(...items: (number | string | number[])[]) {
     if (Array.isArray(item)) {
       bytes.push(...item)
     } else if (typeof item === 'string') {
-      const op = OPERATORS[item]
-      if (op === undefined) throw new Error(`Unknown operator ${item}`)
-      bytes.push(...(Array.isArray(op) ? op : [op]))
+      bytes.push(...encodeOperator(item))
     } else {
       bytes.push(...encodeOperand(item))
     }
@@ -220,4 +205,14 @@ function encodeOperand(v: number): number[] {
     return [(u >> 8) + 251, u & 0xff]
   }
   return [28, (v >> 8) & 0xff, v & 0xff]
+}
+
+function encodeOperator(name: string): number[] {
+  const op = CharStringOp[name as keyof typeof CharStringOp]
+  if (op !== undefined) return [op]
+
+  const escapeOp = CharStringEscapeOp[name as keyof typeof CharStringEscapeOp]
+  if (escapeOp !== undefined) return [CharStringOp.escape, escapeOp]
+
+  throw new Error(`Unknown operator ${name}`)
 }
