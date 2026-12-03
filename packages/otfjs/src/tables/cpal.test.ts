@@ -44,8 +44,8 @@ describe('CPAL', () => {
       version: 0,
       numPaletteEntries: 2,
       colorRecords: [
-        { blue: 1, green: 2, red: 3, alpha: 255 },
-        { blue: 4, green: 5, red: 6, alpha: 0 },
+        { r: 3, g: 2, b: 1, a: 255 },
+        { r: 6, g: 5, b: 4, a: 0 },
       ],
       colorRecordIndices: [0],
     }
@@ -58,8 +58,8 @@ describe('CPAL', () => {
       version: 1,
       numPaletteEntries: 1,
       colorRecords: [
-        { blue: 1, green: 2, red: 3, alpha: 255 },
-        { blue: 4, green: 5, red: 6, alpha: 128 },
+        { r: 3, g: 2, b: 1, a: 255 },
+        { r: 6, g: 5, b: 4, a: 128 },
       ],
       colorRecordIndices: [0, 1],
       paletteTypes: [new PaletteType(1), new PaletteType(2)],

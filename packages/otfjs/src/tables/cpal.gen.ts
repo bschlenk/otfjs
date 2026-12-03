@@ -191,30 +191,30 @@ export function writeCpalTable(d: CpalTable): Uint8Array {
 }
 
 export interface ColorRecord {
-  blue: number
-  green: number
-  red: number
+  b: number
+  g: number
+  r: number
   /** 0 is transparent, 255 is opaque */
-  alpha: number
+  a: number
 }
 
 export function readColorRecord(r: Reader): ColorRecord {
-  const blue = r.u8()
-  const green = r.u8()
-  const red = r.u8()
-  const alpha = r.u8()
+  const b = r.u8()
+  const g = r.u8()
+  const r_ = r.u8()
+  const a = r.u8()
 
   return {
-    blue,
-    green,
-    red,
-    alpha,
+    b,
+    g,
+    r: r_,
+    a,
   }
 }
 
 export function writeColorRecord(w: Writer, d: ColorRecord): void {
-  w.u8(d.blue)
-  w.u8(d.green)
-  w.u8(d.red)
-  w.u8(d.alpha)
+  w.u8(d.b)
+  w.u8(d.g)
+  w.u8(d.r)
+  w.u8(d.a)
 }

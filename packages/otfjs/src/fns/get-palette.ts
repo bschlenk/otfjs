@@ -12,6 +12,6 @@ export function getPalette(cpal: CpalTable, index: number): RGBA[] {
     .map(toRgba)
 }
 
-function toRgba({ red, green, blue, alpha }: ColorRecord): RGBA {
-  return { r: red, g: green, b: blue, a: alpha / 255 }
+function toRgba({ r, g, b, a }: ColorRecord): RGBA {
+  return { r, g, b, a: a / 255 }
 }

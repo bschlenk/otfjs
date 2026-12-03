@@ -2,11 +2,12 @@
 
 import { s } from '@otfjs/buffer-gen/schema'
 
+// Stored as BGRA, but named like RGBA, with alpha from 0 to 255
 const ColorRecord = s.struct('ColorRecord', {
-  blue: s.u8(),
-  green: s.u8(),
-  red: s.u8(),
-  alpha: s.u8('0 is transparent, 255 is opaque'),
+  b: s.u8(),
+  g: s.u8(),
+  r: s.u8(),
+  a: s.u8('0 is transparent, 255 is opaque'),
 })
 
 export const PaletteType = s.flags('PaletteType', s.u32(), {
