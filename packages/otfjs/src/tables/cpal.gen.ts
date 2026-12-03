@@ -129,60 +129,60 @@ export function writeCpalTable(d: CpalTable): Uint8Array {
   switch (d.version) {
     case 0x0000: {
       const w = new Writer()
-      w.beginTable()
-      w.u16(d.version)
-      w.u16(d.numPaletteEntries)
-      w.u16(d.colorRecordIndices.length)
-      w.u16(d.colorRecords.length)
-      w.offset32(() => {
-        for (const item of d.colorRecords) {
-          writeColorRecord(w, item)
-        }
+      w.table(() => {
+        w.u16(d.version)
+        w.u16(d.numPaletteEntries)
+        w.u16(d.colorRecordIndices.length)
+        w.u16(d.colorRecords.length)
+        w.offset32(() => {
+          for (const item of d.colorRecords) {
+            writeColorRecord(w, item)
+          }
+        })
+        w.array('u16', d.colorRecordIndices)
       })
-      w.array('u16', d.colorRecordIndices)
-      w.endTable()
       return w.toBuffer()
     }
     case 0x0001: {
       const w = new Writer()
-      w.beginTable()
-      w.u16(d.version)
-      w.u16(d.numPaletteEntries)
-      w.u16(d.colorRecordIndices.length)
-      w.u16(d.colorRecords.length)
-      w.offset32(() => {
-        for (const item of d.colorRecords) {
-          writeColorRecord(w, item)
-        }
-      })
-      w.array('u16', d.colorRecordIndices)
-      if (d.paletteTypes === null) {
-        w.u32(0)
-      } else {
-        const paletteTypes = d.paletteTypes
+      w.table(() => {
+        w.u16(d.version)
+        w.u16(d.numPaletteEntries)
+        w.u16(d.colorRecordIndices.length)
+        w.u16(d.colorRecords.length)
         w.offset32(() => {
-          for (const item of paletteTypes) {
-            w.u32(item.value)
+          for (const item of d.colorRecords) {
+            writeColorRecord(w, item)
           }
         })
-      }
-      if (d.paletteLabels === null) {
-        w.u32(0)
-      } else {
-        const paletteLabels = d.paletteLabels
-        w.offset32(() => {
-          w.array('u16', paletteLabels)
-        })
-      }
-      if (d.paletteEntryLabels === null) {
-        w.u32(0)
-      } else {
-        const paletteEntryLabels = d.paletteEntryLabels
-        w.offset32(() => {
-          w.array('u16', paletteEntryLabels)
-        })
-      }
-      w.endTable()
+        w.array('u16', d.colorRecordIndices)
+        if (d.paletteTypes === null) {
+          w.u32(0)
+        } else {
+          const paletteTypes = d.paletteTypes
+          w.offset32(() => {
+            for (const item of paletteTypes) {
+              w.u32(item.value)
+            }
+          })
+        }
+        if (d.paletteLabels === null) {
+          w.u32(0)
+        } else {
+          const paletteLabels = d.paletteLabels
+          w.offset32(() => {
+            w.array('u16', paletteLabels)
+          })
+        }
+        if (d.paletteEntryLabels === null) {
+          w.u32(0)
+        } else {
+          const paletteEntryLabels = d.paletteEntryLabels
+          w.offset32(() => {
+            w.array('u16', paletteEntryLabels)
+          })
+        }
+      })
       return w.toBuffer()
     }
     default:

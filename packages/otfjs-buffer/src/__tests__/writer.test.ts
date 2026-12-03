@@ -42,14 +42,14 @@ describe('writer.ts', () => {
     it('writes offset targets after their table, relative to it', () => {
       const w = new Writer()
       w.u8(0xff) // before the table, so the table doesn't start at 0
-      w.beginTable()
-      w.offset16((w) => w.u8(1))
-      w.offset32((w) => {
-        w.u8(2)
-        w.offset16((w) => w.u8(3))
+      w.table(() => {
+        w.offset16(() => w.u8(1))
+        w.offset32(() => {
+          w.u8(2)
+          w.offset16(() => w.u8(3))
+        })
+        w.u8(0xee)
       })
-      w.u8(0xee)
-      w.endTable()
 
       expect([...w.toBuffer()]).toEqual([
         0xff,
@@ -68,15 +68,26 @@ describe('writer.ts', () => {
 
     it('throws for 16-bit offsets that overflow', () => {
       const w = new Writer()
-      w.beginTable()
-      w.offset16((w) => w.u8(0))
-      w.skip(0x10000)
-      expect(() => w.endTable()).toThrow(RangeError)
+      expect(() =>
+        w.table(() => {
+          w.offset16((w) => w.u8(0))
+          w.skip(0x10000)
+        }),
+      ).toThrow(RangeError)
     })
 
     it('throws for offsets outside a table', () => {
       expect(() => new Writer().offset16((w) => w.u8(0))).toThrow()
-      expect(() => new Writer().endTable()).toThrow()
+    })
+
+    it('ends the table when writing it throws', () => {
+      const w = new Writer()
+      expect(() =>
+        w.table(() => {
+          throw new Error('oops')
+        }),
+      ).toThrow('oops')
+      expect(() => w.offset16((w) => w.u8(0))).toThrow()
     })
 
     it('grows from an empty buffer', () => {

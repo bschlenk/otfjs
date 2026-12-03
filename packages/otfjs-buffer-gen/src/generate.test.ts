@@ -242,12 +242,12 @@ describe('generate', () => {
 
       export function writeTable(d: Table): Uint8Array {
         const w = new Writer()
-        w.beginTable()
-        w.u32(d.records.length)
-        for (const item of d.records) {
-          writeRecord(w, item)
-        }
-        w.endTable()
+        w.table(() => {
+          w.u32(d.records.length)
+          for (const item of d.records) {
+            writeRecord(w, item)
+          }
+        })
         return w.toBuffer()
       }
 
@@ -336,23 +336,23 @@ describe('generate', () => {
         switch (d.version) {
           case 0x0001: {
             const w = new Writer()
-            w.beginTable()
-            w.u16(d.version)
-            w.offset16(() => writeChild(w, d.child))
-            w.u16(d.values.length)
-            w.offset32(() => {
-              w.array('u16', d.values)
-            })
-            w.u16(d.numLabels)
-            if (d.labels === null) {
-              w.u32(0)
-            } else {
-              const labels = d.labels
+            w.table(() => {
+              w.u16(d.version)
+              w.offset16(() => writeChild(w, d.child))
+              w.u16(d.values.length)
               w.offset32(() => {
-                w.array('u16', labels)
+                w.array('u16', d.values)
               })
-            }
-            w.endTable()
+              w.u16(d.numLabels)
+              if (d.labels === null) {
+                w.u32(0)
+              } else {
+                const labels = d.labels
+                w.offset32(() => {
+                  w.array('u16', labels)
+                })
+              }
+            })
             return w.toBuffer()
           }
           default:

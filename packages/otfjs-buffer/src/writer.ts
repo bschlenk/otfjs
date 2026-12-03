@@ -173,47 +173,42 @@ export class Writer {
   }
 
   /**
-   * Starts a table. Offsets written with `offset16` and `offset32` before the
-   * matching `endTable` are relative to the current position.
+   * Writes a table with `write`. Offsets written inside it with `offset16`
+   * and `offset32` are relative to the table's start. Once `write` returns,
+   * the target of each offset is written after the table, in the order the
+   * offsets were written, and the offset is filled in. Each target is a
+   * table of its own, so offsets inside it are relative to the target.
    */
-  public beginTable(): void {
-    this.#tables.push({ start: this.offset, offsets: [] })
-  }
+  public table(write: (w: Writer) => void): void {
+    const table: TableScope = { start: this.offset, offsets: [] }
+    this.#tables.push(table)
+    try {
+      write(this)
+    } finally {
+      this.#tables.pop()
+    }
 
-  /**
-   * Ends the current table: writes the target of each of its offsets after
-   * it, in the order the offsets were written, and fills the offsets in.
-   * Each target is a table of its own, so offsets inside it are relative to
-   * the target.
-   */
-  public endTable(): void {
-    const table = this.#tables.pop()
-    assert(table !== undefined, 'endTable called without beginTable')
-
-    for (const { at, size, write } of table.offsets) {
+    for (const { at, size, write: writeTarget } of table.offsets) {
       const offset = this.offset - table.start
       if (size === 2 && offset > 0xffff) {
         throw new RangeError(`Offset ${offset} does not fit in 16 bits`)
       }
       this.at(at, (w) => (size === 2 ? w.u16(offset) : w.u32(offset)))
-
-      this.beginTable()
-      write(this)
-      this.endTable()
+      this.table(writeTarget)
     }
   }
 
   /**
-   * Reserves a 16-bit offset, and calls `write` to write its target when the
-   * current table ends.
+   * Reserves a 16-bit offset, and calls `write` to write its target after the
+   * current table. Only valid inside `table`.
    */
   public offset16(write: (w: Writer) => void): void {
     this.#reserveOffset(2, write)
   }
 
   /**
-   * Reserves a 32-bit offset, and calls `write` to write its target when the
-   * current table ends.
+   * Reserves a 32-bit offset, and calls `write` to write its target after the
+   * current table. Only valid inside `table`.
    */
   public offset32(write: (w: Writer) => void): void {
     this.#reserveOffset(4, write)
@@ -225,10 +220,7 @@ export class Writer {
 
   #reserveOffset(size: 2 | 4, write: (w: Writer) => void) {
     const table = this.#tables.at(-1)
-    assert(
-      table !== undefined,
-      'offsets must be written between beginTable and endTable',
-    )
+    assert(table !== undefined, 'offsets must be written inside Writer.table')
     table.offsets.push({ at: this.offset, size, write })
     this.skip(size)
   }

@@ -486,14 +486,16 @@ function genArrayElementReader(field: ArrayDef): string {
 
 function genStructWriter(def: StructDef) {
   const input = hasDefaults(def.fields) ? `${def.name}Init` : def.name
-  const [begin, end] = genTableScope(def.fields, '  ')
+  const fields = def.fields
+  const lines = genInTable(fields, '  ', (indent) =>
+    genWriteLines(fields, indent),
+  )
+  const gap = hasOffsets(fields) ? '' : '\n'
   return `\
 export function write${def.name}(d: ${input}): Uint8Array {
-  const w = ${genWriterInit(def.fields, 0)}
-${begin}
-${genWriteLines(def.fields, '  ').join('\n')}
-${end}
-  return w.toBuffer()
+  const w = ${genWriterInit(fields, 0)}
+${gap}${lines.join('\n')}
+${gap}  return w.toBuffer()
 }`
 }
 
@@ -504,13 +506,16 @@ function genWriterInit(fields: Record<string, FieldDef>, baseSize: number) {
 }
 
 /**
- * The lines that make a top-level struct a table, so its offsets are
- * relative to its start, and their targets are written after it. Blank
- * lines if it has no offsets.
+ * Wraps a top-level struct's lines in `w.table` if it has offsets, so they
+ * are relative to its start and their targets are written after it.
  */
-function genTableScope(fields: Record<string, FieldDef>, indent: string) {
-  if (!hasOffsets(fields)) return ['', '']
-  return [`${indent}w.beginTable()`, `${indent}w.endTable()`]
+function genInTable(
+  fields: Record<string, FieldDef>,
+  indent: string,
+  genLines: (indent: string) => string[],
+) {
+  if (!hasOffsets(fields)) return genLines(indent)
+  return [`${indent}w.table(() => {`, ...genLines(indent + '  '), `${indent}})`]
 }
 
 /**
@@ -685,15 +690,14 @@ function genVersionedWriter(def: VersionedDef) {
     const versionHex = formatVersionHex(v.version, def.versionType)
     const fields = v.struct.fields
     const writerInit = genWriterInit(fields, primitiveSize(def.versionType))
-    const [begin, end] = genTableScope(fields, '      ')
     const lines = [
       `      const w = ${writerInit}`,
-      begin,
-      `      w.${typeToFn(def.versionType)}(d.version)`,
-      ...genWriteLines(fields, '      '),
-      end,
+      ...genInTable(fields, '      ', (indent) => [
+        `${indent}w.${typeToFn(def.versionType)}(d.version)`,
+        ...genWriteLines(fields, indent),
+      ]),
       `      return w.toBuffer()`,
-    ].filter(Boolean)
+    ]
     return `    case ${versionHex}: {\n${lines.join('\n')}\n    }`
   })
 

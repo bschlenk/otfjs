@@ -24,15 +24,15 @@ export function readRawMetaTable(r: Reader): RawMetaTable {
 
 export function writeRawMetaTable(d: RawMetaTable): Uint8Array {
   const w = new Writer()
-  w.beginTable()
-  w.u32(d.version)
-  w.u32(d.flags)
-  w.skip(4)
-  w.u32(d.dataMaps.length)
-  for (const item of d.dataMaps) {
-    writeMetaDataMap(w, item)
-  }
-  w.endTable()
+  w.table(() => {
+    w.u32(d.version)
+    w.u32(d.flags)
+    w.skip(4)
+    w.u32(d.dataMaps.length)
+    for (const item of d.dataMaps) {
+      writeMetaDataMap(w, item)
+    }
+  })
   return w.toBuffer()
 }
 
