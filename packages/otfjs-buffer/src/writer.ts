@@ -234,7 +234,8 @@ export class Writer {
   }
 
   private maybeResize(n: number) {
-    let size = this.capacity
+    // Doubling an empty buffer would never make room
+    let size = Math.max(this.capacity, 1)
     const newOffset = this.offset + n
 
     if (newOffset <= size) return

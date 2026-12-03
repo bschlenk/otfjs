@@ -78,5 +78,11 @@ describe('writer.ts', () => {
       expect(() => new Writer().offset16((w) => w.u8(0))).toThrow()
       expect(() => new Writer().endTable()).toThrow()
     })
+
+    it('grows from an empty buffer', () => {
+      const w = new Writer(0)
+      w.u16(0x0102)
+      expect([...w.toBuffer()]).toEqual([1, 2])
+    })
   })
 })
