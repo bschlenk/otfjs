@@ -133,10 +133,41 @@ export function generate(
   return (
     generatedHeader(sourceFile) +
     `import { ${imports} } from '@otfjs/buffer'\n` +
+    genTypeImports([
+      ...structDefs.map((d) => d.fields),
+      ...versionedDefs.flatMap((d) => d.variants.map((v) => v.struct.fields)),
+      ...additiveDefs.flatMap((d) => d.tiers.map((t) => t.fields)),
+      ...wholeDefs.map((d) => ({ [d.name]: d.field })),
+      ...nested.flatMap((d) =>
+        d.kind === 'struct' ?
+          [d.fields]
+        : d.variants.map((v) => v.struct.fields),
+      ),
+    ]) +
     `\n` +
     body +
     `\n`
   )
+}
+
+/** Imports for the types `s.typed` fields use. */
+function genTypeImports(fieldSets: Record<string, FieldDef>[]) {
+  const byModule = new Map<string, Set<string>>()
+  for (const fields of fieldSets) {
+    for (const field of Object.values(fields)) {
+      const type = innerType(field)
+      if (type.kind !== 'primitive' || !type.tsType) continue
+      const { name, from } = type.tsType
+      if (!byModule.has(from)) byModule.set(from, new Set())
+      byModule.get(from)!.add(name)
+    }
+  }
+  return [...byModule]
+    .map(
+      ([from, names]) =>
+        `import type { ${[...names].join(', ')} } from '${from}'\n`,
+    )
+    .join('')
 }
 
 function generatedHeader(sourceFile: string) {
@@ -1128,6 +1159,7 @@ function fieldToTs(field: FieldDef | VersionedDef): string {
   if (field.kind === 'offset') {
     return fieldToTs(field.target) + (field.nullable ? ' | null' : '')
   }
+  if (field.kind === 'primitive' && field.tsType) return field.tsType.name
   return primitiveToTs(field.type)
 }
 

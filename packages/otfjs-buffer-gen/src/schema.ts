@@ -21,6 +21,14 @@ export interface PrimitiveDef {
    * read, and kept, like any other.
    */
   default?: number | bigint | string
+  /** A TypeScript type to use in place of `number`, like an enum. */
+  tsType?: TsType
+}
+
+/** A named type, imported from a module relative to the generated file. */
+export interface TsType {
+  name: string
+  from: string
 }
 
 export interface ReservedDef {
@@ -260,6 +268,14 @@ export const s = {
     value: number | bigint | string,
   ): PrimitiveDef {
     return { ...type, default: value }
+  },
+
+  /**
+   * A field typed as `name`, imported from `from`, a path relative to the
+   * generated file. For enums, like cmap's `PlatformId`.
+   */
+  typed(type: PrimitiveDef, name: string, from: string): PrimitiveDef {
+    return { ...type, tsType: { name, from } }
   },
 
   struct(

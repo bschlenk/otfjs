@@ -623,6 +623,21 @@ describe('generate', () => {
     `)
   })
 
+  it('imports the types of typed fields', () => {
+    const Table = s.struct('Table', {
+      platform: s.typed(s.u16(), 'PlatformId', '../enums.js'),
+      platforms: s.array(
+        s.toEnd,
+        s.typed(s.u16(), 'PlatformId', '../enums.js'),
+      ),
+    })
+
+    const code = gen({ Table })!
+    expect(code).toContain("import type { PlatformId } from '../enums.js'\n")
+    expect(code).toContain('  platform: PlatformId\n')
+    expect(code).toContain('  platforms: PlatformId[]\n')
+  })
+
   it('throws for counts it cannot read', () => {
     expect(() =>
       gen({ T: s.struct('T', { values: s.array('missing', s.u16()) }) }),
