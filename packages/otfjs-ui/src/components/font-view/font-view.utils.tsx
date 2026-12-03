@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { disassemble, Font, getGlyphIndex } from 'otfjs'
+import { disassemble, Font, getGlyphIndex, getPalette } from 'otfjs'
 
 import { makeColor } from '../../utils/color'
 import { JsonView } from './components/json-view'
@@ -75,11 +75,11 @@ function CpalView({ font }: { font: Font }) {
   return (
     <>
       <JsonView data={table} replacements={{ colorRecords: () => undefined }} />
-      {Array.from(table.iterPalettes(), (palette, i) => (
+      {table.colorRecordIndices.map((_, i) => (
         <div key={i} className="mt-2">
           <h2>Palette {i}</h2>
           <div className="flex flex-wrap gap-1">
-            {palette.map((c, j) => (
+            {getPalette(table, i).map((c, j) => (
               <div
                 key={j}
                 className="h-11 w-11 border-2 border-white"

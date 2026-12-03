@@ -4,6 +4,7 @@ import * as vec from '@bschlenk/vec'
 import { rgbaToCss } from './color.js'
 import { Extend } from './enums.js'
 import { getGlyph } from './fns/get-glyph.js'
+import { getPalette } from './fns/get-palette.js'
 import type { FontHandle } from './font-handle.js'
 import { walkGlyphPath } from './glyph/glyph.path.js'
 import { SvgPathBuilder } from './path-builder.js'
@@ -94,7 +95,7 @@ export function glyphToColorSvg(
     height: 9 * upem,
   }
 
-  const palette = font.readTable(CpalTableReader).getPalette(paletteIdx)
+  const palette = getPalette(font.readTable(CpalTableReader), paletteIdx)
   const stack: Node[] = [node('')]
   let latest = stack[0]
   let matrix: mat.Matrix | null = null

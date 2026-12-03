@@ -112,7 +112,7 @@ function GlyfContainer({
             value={palette}
             onChange={(e) => setPalette(+e.currentTarget.value)}
           >
-            {Array.from({ length: cpal.numPalettes }, (_, i) => (
+            {Array.from({ length: cpal.colorRecordIndices.length }, (_, i) => (
               <option key={i} value={i}>
                 {i}
               </option>
