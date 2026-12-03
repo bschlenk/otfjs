@@ -17,6 +17,7 @@ import {
   VirtualMachine,
 } from 'otfjs'
 
+import { range } from '../../utils/array'
 import { ResizeDivider } from '../resize-divider/resize-divider'
 import { renderGlyphToOffscreen, scaleGlyph } from './hinting-utils'
 
@@ -304,11 +305,7 @@ export function HintingDebug({
 
   const stackDepth = vm?.stack.depth() ?? 0
   const stackValues =
-    vm ?
-      Array.from({ length: stackDepth }, (_, i) =>
-        vm.stack.at(stackDepth - 1 - i),
-      )
-    : []
+    vm ? range(stackDepth, (i) => vm.stack.at(stackDepth - 1 - i)) : []
 
   const cvt = vm?.cvt ?? []
   const initialCvt = s?.initialCvt ?? []

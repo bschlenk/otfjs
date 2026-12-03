@@ -11,12 +11,12 @@ export interface MathTable {
   mathVariantsOffset: number
 }
 
-export function readMathTable(r: Reader): MathTable {
-  if (r.u16() !== 1) throw new Error('majorVersion: expected 1')
-  if (r.u16() !== 0) throw new Error('minorVersion: expected 0')
-  const mathConstantsOffset = r.u16()
-  const mathGlyphInfoOffset = r.u16()
-  const mathVariantsOffset = r.u16()
+export function readMathTable(r_: Reader): MathTable {
+  if (r_.u16() !== 1) throw new Error('majorVersion: expected 1')
+  if (r_.u16() !== 0) throw new Error('minorVersion: expected 0')
+  const mathConstantsOffset = r_.u16()
+  const mathGlyphInfoOffset = r_.u16()
+  const mathVariantsOffset = r_.u16()
 
   return {
     mathConstantsOffset,
@@ -25,14 +25,14 @@ export function readMathTable(r: Reader): MathTable {
   }
 }
 
-export function writeMathTable(d: MathTable): Uint8Array {
-  const w = new Writer(10)
+export function writeMathTable(d_: MathTable): Uint8Array {
+  const w_ = new Writer(10)
 
-  w.u16(1)
-  w.u16(0)
-  w.u16(d.mathConstantsOffset)
-  w.u16(d.mathGlyphInfoOffset)
-  w.u16(d.mathVariantsOffset)
+  w_.u16(1)
+  w_.u16(0)
+  w_.u16(d_.mathConstantsOffset)
+  w_.u16(d_.mathGlyphInfoOffset)
+  w_.u16(d_.mathVariantsOffset)
 
-  return w.toBuffer()
+  return w_.toBuffer()
 }

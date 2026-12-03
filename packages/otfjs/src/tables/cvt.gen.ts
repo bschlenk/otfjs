@@ -5,12 +5,12 @@ import { type Reader, Writer } from '@otfjs/buffer'
 /** Values referenced by instructions, in font units */
 export type CvtTable = number[]
 
-export function readCvtTable(r: Reader): CvtTable {
-  return r.array(Math.floor(r.remaining / 2), (r) => r.i16())
+export function readCvtTable(r_: Reader): CvtTable {
+  return r_.array(Math.floor(r_.remaining / 2), (r_) => r_.i16())
 }
 
-export function writeCvtTable(d: CvtTable): Uint8Array {
-  const w = new Writer(d.length * 2)
-  w.array('i16', d)
-  return w.toBuffer()
+export function writeCvtTable(d_: CvtTable): Uint8Array {
+  const w_ = new Writer(d_.length * 2)
+  w_.array('i16', d_)
+  return w_.toBuffer()
 }

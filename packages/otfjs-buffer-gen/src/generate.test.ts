@@ -28,9 +28,9 @@ describe('generate', () => {
         bearings: number[]
       }
 
-      export function readTable(r: Reader, numMetrics: number, numGlyphs: number): Table {
-        const metrics = r.array(numMetrics, readMetric)
-        const bearings = r.array(numGlyphs - numMetrics, (r) => r.i16())
+      export function readTable(r_: Reader, numMetrics: number, numGlyphs: number): Table {
+        const metrics = r_.array(numMetrics, readMetric)
+        const bearings = r_.array(numGlyphs - numMetrics, (r_) => r_.i16())
 
         return {
           metrics,
@@ -38,15 +38,15 @@ describe('generate', () => {
         }
       }
 
-      export function writeTable(d: Table): Uint8Array {
-        const w = new Writer(d.metrics.length * 4 + d.bearings.length * 2)
+      export function writeTable(d_: Table): Uint8Array {
+        const w_ = new Writer(d_.metrics.length * 4 + d_.bearings.length * 2)
 
-        for (const item of d.metrics) {
-          writeMetric(w, item)
+        for (const item of d_.metrics) {
+          writeMetric(w_, item)
         }
-        w.array('i16', d.bearings)
+        w_.array('i16', d_.bearings)
 
-        return w.toBuffer()
+        return w_.toBuffer()
       }
 
       export interface Metric {
@@ -54,9 +54,9 @@ describe('generate', () => {
         bearing: number
       }
 
-      export function readMetric(r: Reader): Metric {
-        const advance = r.u16()
-        const bearing = r.i16()
+      export function readMetric(r_: Reader): Metric {
+        const advance = r_.u16()
+        const bearing = r_.i16()
 
         return {
           advance,
@@ -64,9 +64,9 @@ describe('generate', () => {
         }
       }
 
-      export function writeMetric(w: Writer, d: Metric): void {
-        w.u16(d.advance)
-        w.i16(d.bearing)
+      export function writeMetric(w_: Writer, d_: Metric): void {
+        w_.u16(d_.advance)
+        w_.i16(d_.bearing)
       }
       "
     `)
@@ -88,9 +88,9 @@ describe('generate', () => {
         values: number[]
       }
 
-      export function readTable(r: Reader): Table {
-        const countX2 = r.u16()
-        const values = r.array(countX2 / 2, (r) => r.u16())
+      export function readTable(r_: Reader): Table {
+        const countX2 = r_.u16()
+        const values = r_.array(countX2 / 2, (r_) => r_.u16())
 
         return {
           countX2,
@@ -98,13 +98,13 @@ describe('generate', () => {
         }
       }
 
-      export function writeTable(d: Table): Uint8Array {
-        const w = new Writer(2 + d.values.length * 2)
+      export function writeTable(d_: Table): Uint8Array {
+        const w_ = new Writer(2 + d_.values.length * 2)
 
-        w.u16(d.countX2)
-        w.array('u16', d.values)
+        w_.u16(d_.countX2)
+        w_.array('u16', d_.values)
 
-        return w.toBuffer()
+        return w_.toBuffer()
       }
       "
     `)
@@ -130,9 +130,9 @@ describe('generate', () => {
         values: number[]
       }
 
-      export function readTable(r: Reader): Table {
-        const version = r.u16()
-        const values = r.array(Math.floor(r.remaining / 2), (r) => r.i16())
+      export function readTable(r_: Reader): Table {
+        const version = r_.u16()
+        const values = r_.array(Math.floor(r_.remaining / 2), (r_) => r_.i16())
 
         return {
           version,
@@ -140,13 +140,13 @@ describe('generate', () => {
         }
       }
 
-      export function writeTable(d: Table): Uint8Array {
-        const w = new Writer(2 + d.values.length * 2)
+      export function writeTable(d_: Table): Uint8Array {
+        const w_ = new Writer(2 + d_.values.length * 2)
 
-        w.u16(d.version)
-        w.array('i16', d.values)
+        w_.u16(d_.version)
+        w_.array('i16', d_.values)
 
-        return w.toBuffer()
+        return w_.toBuffer()
       }
 
       export interface Bytes {
@@ -154,9 +154,9 @@ describe('generate', () => {
         data: Uint8Array
       }
 
-      export function readBytes(r: Reader): Bytes {
-        const version = r.u16()
-        const data = r.u8Array()
+      export function readBytes(r_: Reader): Bytes {
+        const version = r_.u16()
+        const data = r_.u8Array()
 
         return {
           version,
@@ -164,13 +164,13 @@ describe('generate', () => {
         }
       }
 
-      export function writeBytes(d: Bytes): Uint8Array {
-        const w = new Writer(2 + d.data.length)
+      export function writeBytes(d_: Bytes): Uint8Array {
+        const w_ = new Writer(2 + d_.data.length)
 
-        w.u16(d.version)
-        w.buffer(d.data)
+        w_.u16(d_.version)
+        w_.buffer(d_.data)
 
-        return w.toBuffer()
+        return w_.toBuffer()
       }
       "
     `)
@@ -188,24 +188,269 @@ describe('generate', () => {
       /** Some values */
       export type Values = number[]
 
-      export function readValues(r: Reader): Values {
-        return r.array(Math.floor(r.remaining / 2), (r) => r.i16())
+      export function readValues(r_: Reader): Values {
+        return r_.array(Math.floor(r_.remaining / 2), (r_) => r_.i16())
       }
 
-      export function writeValues(d: Values): Uint8Array {
-        const w = new Writer(d.length * 2)
-        w.array('i16', d)
-        return w.toBuffer()
+      export function writeValues(d_: Values): Uint8Array {
+        const w_ = new Writer(d_.length * 2)
+        w_.array('i16', d_)
+        return w_.toBuffer()
       }
 
       export type Program = Uint8Array
 
-      export function readProgram(r: Reader): Program {
-        return r.u8Array()
+      export function readProgram(r_: Reader): Program {
+        return r_.u8Array()
       }
 
-      export function writeProgram(d: Program): Uint8Array {
-        return d
+      export function writeProgram(d_: Program): Uint8Array {
+        return d_
+      }
+      "
+    `)
+  })
+
+  it('follows offsets in records relative to their table', () => {
+    const Record = s.struct('Record', {
+      tag: s.tag(),
+      data: s.offset32(s.bytes(s.toEnd), { length: 'dataLength' }),
+      dataLength: s.u32(),
+    })
+    const Table = s.struct('Table', {
+      count: s.u32(),
+      records: s.array('count', Record),
+    })
+
+    expect(gen({ Table })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export interface Table {
+        records: Record[]
+      }
+
+      export function readTable(r_: Reader): Table {
+        const count = r_.u32()
+        const records = r_.array(count, readRecord)
+
+        return {
+          records,
+        }
+      }
+
+      export function writeTable(d_: Table): Uint8Array {
+        const w_ = new Writer()
+        w_.table(() => {
+          w_.u32(d_.records.length)
+          for (const item of d_.records) {
+            writeRecord(w_, item)
+          }
+        })
+        return w_.toBuffer()
+      }
+
+      export interface Record {
+        tag: string
+        data: Uint8Array
+      }
+
+      export function readRecord(r_: Reader): Record {
+        const tag = r_.tag()
+        const dataOffset = r_.u32()
+        const dataLength = r_.u32()
+        const data = r_.subtable(dataOffset, dataLength).u8Array()
+
+        return {
+          tag,
+          data,
+        }
+      }
+
+      export function writeRecord(w_: Writer, d_: Record): void {
+        w_.tag(d_.tag)
+        w_.offset32(() => w_.buffer(d_.data))
+        w_.u32(d_.data.length)
+      }
+      "
+    `)
+  })
+
+  it('follows offsets to structs and arrays, which may be null', () => {
+    const Child = s.struct('Child', {
+      value: s.u16(),
+      grandchild: s.offset16(s.bytes(2)),
+    })
+    const Table = s.versioned('Table', s.u16(), {
+      1: s.struct('Table1', {
+        child: s.offset16(Child),
+        numValues: s.u16(),
+        values: s.offset32(s.array('numValues', s.u16())),
+        numLabels: s.u16(),
+        labels: s.offset32(s.array('numLabels', s.u16()), { nullable: true }),
+      }),
+    })
+
+    expect(gen({ Table })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export interface Table1 {
+        version: 0x0001
+        child: Child
+        values: number[]
+        numLabels: number
+        labels: number[] | null
+      }
+
+      export type Table = Table1
+
+      export function readTable(r_: Reader): Table {
+        const version = r_.u16()
+        switch (version) {
+          case 0x0001: {
+            const childOffset = r_.u16()
+            const numValues = r_.u16()
+            const valuesOffset = r_.u32()
+            const numLabels = r_.u16()
+            const labelsOffset = r_.u32()
+            const child = readChild(r_.subtable(childOffset))
+            const values = r_.subtable(valuesOffset).array(numValues, (r_) => r_.u16())
+            const labels = labelsOffset ? r_.subtable(labelsOffset).array(numLabels, (r_) => r_.u16()) : null
+            return {
+              version,
+              child,
+              values,
+              numLabels,
+              labels,
+            }
+          }
+          default:
+            throw new Error(\`Unknown Table version: 0x\${version.toString(16).toUpperCase()}\`)
+        }
+      }
+
+      export function writeTable(d_: Table): Uint8Array {
+        switch (d_.version) {
+          case 0x0001: {
+            const w_ = new Writer()
+            w_.table(() => {
+              w_.u16(d_.version)
+              w_.offset16(() => writeChild(w_, d_.child))
+              w_.u16(d_.values.length)
+              w_.offset32(() => {
+                w_.array('u16', d_.values)
+              })
+              w_.u16(d_.numLabels)
+              if (d_.labels === null) {
+                w_.u32(0)
+              } else {
+                const labels = d_.labels
+                w_.offset32(() => {
+                  w_.array('u16', labels)
+                })
+              }
+            })
+            return w_.toBuffer()
+          }
+          default:
+            throw new Error(\`Unknown Table version\`)
+        }
+      }
+
+      export interface Child {
+        value: number
+        grandchild: Uint8Array
+      }
+
+      export function readChild(r_: Reader): Child {
+        const value = r_.u16()
+        const grandchildOffset = r_.u16()
+        const grandchild = r_.subtable(grandchildOffset).u8Array(2)
+
+        return {
+          value,
+          grandchild,
+        }
+      }
+
+      export function writeChild(w_: Writer, d_: Child): void {
+        w_.u16(d_.value)
+        w_.offset16(() => w_.buffer(d_.grandchild))
+      }
+      "
+    `)
+  })
+
+  it('throws for offsets it cannot follow', () => {
+    expect(() =>
+      gen({ T: s.struct('T', { a: s.offset16(s.array(s.toEnd, s.u16())) }) }),
+    ).toThrow("T.a: an offset's array needs a count")
+
+    expect(() =>
+      gen({
+        T: s.struct('T', {
+          n: s.u16(),
+          a: s.offset16(s.array('n', s.u16()), { length: 'n' }),
+        }),
+      }),
+    ).toThrow('T.a: only offsets to bytes can have a length')
+
+    expect(() =>
+      gen({
+        T: s.additive('T', s.u16(), { 0: { a: s.offset16(s.bytes(2)) } }),
+      }),
+    ).toThrow("T: offsets aren't supported in additive tables")
+  })
+
+  it('reads and writes fields named r, w and d', () => {
+    const Table = s.struct('Table', {
+      r: s.u8(),
+      d: s.u8(),
+      w: s.offset16(s.array('r * d', s.u8()), { nullable: true }),
+    })
+
+    expect(gen({ Table })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export interface Table {
+        r: number
+        d: number
+        w: number[] | null
+      }
+
+      export function readTable(r_: Reader): Table {
+        const r = r_.u8()
+        const d = r_.u8()
+        const wOffset = r_.u16()
+        const w = wOffset ? r_.subtable(wOffset).array(r * d, (r_) => r_.u8()) : null
+
+        return {
+          r,
+          d,
+          w,
+        }
+      }
+
+      export function writeTable(d_: Table): Uint8Array {
+        const w_ = new Writer()
+        w_.table(() => {
+          w_.u8(d_.r)
+          w_.u8(d_.d)
+          if (d_.w === null) {
+            w_.u16(0)
+          } else {
+            const w = d_.w
+            w_.offset16(() => {
+              w_.array('u8', w)
+            })
+          }
+        })
+        return w_.toBuffer()
       }
       "
     `)

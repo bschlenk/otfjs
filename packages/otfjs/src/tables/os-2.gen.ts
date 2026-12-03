@@ -110,37 +110,37 @@ export interface OS2TableV5
 
 export type OS2Table = OS2TableV0 | OS2TableV1 | OS2TableV2 | OS2TableV5
 
-export function readOS2Table(r: Reader): OS2Table {
-  const version = r.u16()
-  const xAvgCharWidth = r.i16()
-  const usWeightClass = r.u16()
-  const usWidthClass = r.u16()
-  const fsType = r.u16()
-  const ySubscriptXSize = r.i16()
-  const ySubscriptYSize = r.i16()
-  const ySubscriptXOffset = r.i16()
-  const ySubscriptYOffset = r.i16()
-  const ySuperscriptXSize = r.i16()
-  const ySuperscriptYSize = r.i16()
-  const ySuperscriptXOffset = r.i16()
-  const ySuperscriptYOffset = r.i16()
-  const yStrikeoutSize = r.i16()
-  const yStrikeoutPosition = r.i16()
-  const sFamilyClass = r.i16()
-  const panose = r.u8Array(10)
-  const ulUnicodeRange1 = r.u32()
-  const ulUnicodeRange2 = r.u32()
-  const ulUnicodeRange3 = r.u32()
-  const ulUnicodeRange4 = r.u32()
-  const achVendId = r.tag()
-  const fsSelection = r.u16()
-  const usFirstCharIndex = r.u16()
-  const usLastCharIndex = r.u16()
-  const sTypoAscender = r.i16()
-  const sTypoDescender = r.i16()
-  const sTypoLineGap = r.i16()
-  const usWinAscent = r.u16()
-  const usWinDescent = r.u16()
+export function readOS2Table(r_: Reader): OS2Table {
+  const version = r_.u16()
+  const xAvgCharWidth = r_.i16()
+  const usWeightClass = r_.u16()
+  const usWidthClass = r_.u16()
+  const fsType = r_.u16()
+  const ySubscriptXSize = r_.i16()
+  const ySubscriptYSize = r_.i16()
+  const ySubscriptXOffset = r_.i16()
+  const ySubscriptYOffset = r_.i16()
+  const ySuperscriptXSize = r_.i16()
+  const ySuperscriptYSize = r_.i16()
+  const ySuperscriptXOffset = r_.i16()
+  const ySuperscriptYOffset = r_.i16()
+  const yStrikeoutSize = r_.i16()
+  const yStrikeoutPosition = r_.i16()
+  const sFamilyClass = r_.i16()
+  const panose = r_.u8Array(10)
+  const ulUnicodeRange1 = r_.u32()
+  const ulUnicodeRange2 = r_.u32()
+  const ulUnicodeRange3 = r_.u32()
+  const ulUnicodeRange4 = r_.u32()
+  const achVendId = r_.tag()
+  const fsSelection = r_.u16()
+  const usFirstCharIndex = r_.u16()
+  const usLastCharIndex = r_.u16()
+  const sTypoAscender = r_.i16()
+  const sTypoDescender = r_.i16()
+  const sTypoLineGap = r_.i16()
+  const usWinAscent = r_.u16()
+  const usWinDescent = r_.u16()
   let ulCodePageRange1: number | undefined
   let ulCodePageRange2: number | undefined
   let sxHeight: number | undefined
@@ -151,17 +151,17 @@ export function readOS2Table(r: Reader): OS2Table {
   let usLowerOpticalPointSize: number | undefined
   let usUpperOpticalPointSize: number | undefined
   if (version >= 1) {
-    ulCodePageRange1 = r.u32()
-    ulCodePageRange2 = r.u32()
+    ulCodePageRange1 = r_.u32()
+    ulCodePageRange2 = r_.u32()
     if (version >= 2) {
-      sxHeight = r.i16()
-      sCapHeight = r.i16()
-      usDefaultChar = r.u16()
-      usBreakChar = r.u16()
-      usMaxContext = r.u16()
+      sxHeight = r_.i16()
+      sCapHeight = r_.i16()
+      usDefaultChar = r_.u16()
+      usBreakChar = r_.u16()
+      usMaxContext = r_.u16()
       if (version >= 5) {
-        usLowerOpticalPointSize = r.u16()
-        usUpperOpticalPointSize = r.u16()
+        usLowerOpticalPointSize = r_.u16()
+        usUpperOpticalPointSize = r_.u16()
       }
     }
   }
@@ -208,59 +208,59 @@ export function readOS2Table(r: Reader): OS2Table {
   } as OS2Table
 }
 
-export function writeOS2Table(d: OS2Table): Uint8Array {
+export function writeOS2Table(d_: OS2Table): Uint8Array {
   let size = 78
-  if (d.version >= 1) size += 8
-  if (d.version >= 2) size += 10
-  if (d.version >= 5) size += 4
-  const w = new Writer(size)
-  w.u16(d.version)
-  w.i16(d.xAvgCharWidth)
-  w.u16(d.usWeightClass)
-  w.u16(d.usWidthClass)
-  w.u16(d.fsType)
-  w.i16(d.ySubscriptXSize)
-  w.i16(d.ySubscriptYSize)
-  w.i16(d.ySubscriptXOffset)
-  w.i16(d.ySubscriptYOffset)
-  w.i16(d.ySuperscriptXSize)
-  w.i16(d.ySuperscriptYSize)
-  w.i16(d.ySuperscriptXOffset)
-  w.i16(d.ySuperscriptYOffset)
-  w.i16(d.yStrikeoutSize)
-  w.i16(d.yStrikeoutPosition)
-  w.i16(d.sFamilyClass)
-  w.buffer(d.panose)
-  w.u32(d.ulUnicodeRange1)
-  w.u32(d.ulUnicodeRange2)
-  w.u32(d.ulUnicodeRange3)
-  w.u32(d.ulUnicodeRange4)
-  w.tag(d.achVendId)
-  w.u16(d.fsSelection)
-  w.u16(d.usFirstCharIndex)
-  w.u16(d.usLastCharIndex)
-  w.i16(d.sTypoAscender)
-  w.i16(d.sTypoDescender)
-  w.i16(d.sTypoLineGap)
-  w.u16(d.usWinAscent)
-  w.u16(d.usWinDescent)
-  if (d.version >= 1) {
-    const d1 = d as OS2TableV1
-    w.u32(d1.ulCodePageRange1)
-    w.u32(d1.ulCodePageRange2)
-    if (d.version >= 2) {
-      const d2 = d as OS2TableV2
-      w.i16(d2.sxHeight)
-      w.i16(d2.sCapHeight)
-      w.u16(d2.usDefaultChar)
-      w.u16(d2.usBreakChar)
-      w.u16(d2.usMaxContext)
-      if (d.version >= 5) {
-        const d5 = d as OS2TableV5
-        w.u16(d5.usLowerOpticalPointSize)
-        w.u16(d5.usUpperOpticalPointSize)
+  if (d_.version >= 1) size += 8
+  if (d_.version >= 2) size += 10
+  if (d_.version >= 5) size += 4
+  const w_ = new Writer(size)
+  w_.u16(d_.version)
+  w_.i16(d_.xAvgCharWidth)
+  w_.u16(d_.usWeightClass)
+  w_.u16(d_.usWidthClass)
+  w_.u16(d_.fsType)
+  w_.i16(d_.ySubscriptXSize)
+  w_.i16(d_.ySubscriptYSize)
+  w_.i16(d_.ySubscriptXOffset)
+  w_.i16(d_.ySubscriptYOffset)
+  w_.i16(d_.ySuperscriptXSize)
+  w_.i16(d_.ySuperscriptYSize)
+  w_.i16(d_.ySuperscriptXOffset)
+  w_.i16(d_.ySuperscriptYOffset)
+  w_.i16(d_.yStrikeoutSize)
+  w_.i16(d_.yStrikeoutPosition)
+  w_.i16(d_.sFamilyClass)
+  w_.buffer(d_.panose)
+  w_.u32(d_.ulUnicodeRange1)
+  w_.u32(d_.ulUnicodeRange2)
+  w_.u32(d_.ulUnicodeRange3)
+  w_.u32(d_.ulUnicodeRange4)
+  w_.tag(d_.achVendId)
+  w_.u16(d_.fsSelection)
+  w_.u16(d_.usFirstCharIndex)
+  w_.u16(d_.usLastCharIndex)
+  w_.i16(d_.sTypoAscender)
+  w_.i16(d_.sTypoDescender)
+  w_.i16(d_.sTypoLineGap)
+  w_.u16(d_.usWinAscent)
+  w_.u16(d_.usWinDescent)
+  if (d_.version >= 1) {
+    const d1_ = d_ as OS2TableV1
+    w_.u32(d1_.ulCodePageRange1)
+    w_.u32(d1_.ulCodePageRange2)
+    if (d_.version >= 2) {
+      const d2_ = d_ as OS2TableV2
+      w_.i16(d2_.sxHeight)
+      w_.i16(d2_.sCapHeight)
+      w_.u16(d2_.usDefaultChar)
+      w_.u16(d2_.usBreakChar)
+      w_.u16(d2_.usMaxContext)
+      if (d_.version >= 5) {
+        const d5_ = d_ as OS2TableV5
+        w_.u16(d5_.usLowerOpticalPointSize)
+        w_.u16(d5_.usUpperOpticalPointSize)
       }
     }
   }
-  return w.toBuffer()
+  return w_.toBuffer()
 }

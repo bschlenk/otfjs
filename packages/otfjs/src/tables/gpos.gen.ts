@@ -70,8 +70,8 @@ export class LookupFlag {
   }
 }
 
-export function readLookupFlag(r: Reader): LookupFlag {
-  return new LookupFlag(r.u16())
+export function readLookupFlag(r_: Reader): LookupFlag {
+  return new LookupFlag(r_.u16())
 }
 
 export class ValueFormat {
@@ -160,6 +160,6 @@ export class ValueFormat {
   }
 }
 
-export function readValueFormat(r: Reader): ValueFormat {
-  return new ValueFormat(r.u16())
+export function readValueFormat(r_: Reader): ValueFormat {
+  return new ValueFormat(r_.u16())
 }

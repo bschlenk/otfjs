@@ -42,31 +42,31 @@ export interface MaxpTable10 {
 
 export type MaxpTable = MaxpTable05 | MaxpTable10
 
-export function readMaxpTable(r: Reader): MaxpTable {
-  const version = r.u32()
+export function readMaxpTable(r_: Reader): MaxpTable {
+  const version = r_.u32()
   switch (version) {
     case 0x00005000: {
-      const numGlyphs = r.u16()
+      const numGlyphs = r_.u16()
       return {
         version,
         numGlyphs,
       }
     }
     case 0x00010000: {
-      const numGlyphs = r.u16()
-      const maxPoints = r.u16()
-      const maxContours = r.u16()
-      const maxCompositePoints = r.u16()
-      const maxCompositeContours = r.u16()
-      const maxZones = r.u16()
-      const maxTwilightPoints = r.u16()
-      const maxStorage = r.u16()
-      const maxFunctionDefs = r.u16()
-      const maxInstructionDefs = r.u16()
-      const maxStackElements = r.u16()
-      const maxSizeOfInstructions = r.u16()
-      const maxComponentElements = r.u16()
-      const maxComponentDepth = r.u16()
+      const numGlyphs = r_.u16()
+      const maxPoints = r_.u16()
+      const maxContours = r_.u16()
+      const maxCompositePoints = r_.u16()
+      const maxCompositeContours = r_.u16()
+      const maxZones = r_.u16()
+      const maxTwilightPoints = r_.u16()
+      const maxStorage = r_.u16()
+      const maxFunctionDefs = r_.u16()
+      const maxInstructionDefs = r_.u16()
+      const maxStackElements = r_.u16()
+      const maxSizeOfInstructions = r_.u16()
+      const maxComponentElements = r_.u16()
+      const maxComponentDepth = r_.u16()
       return {
         version,
         numGlyphs,
@@ -92,32 +92,32 @@ export function readMaxpTable(r: Reader): MaxpTable {
   }
 }
 
-export function writeMaxpTable(d: MaxpTable): Uint8Array {
-  switch (d.version) {
+export function writeMaxpTable(d_: MaxpTable): Uint8Array {
+  switch (d_.version) {
     case 0x00005000: {
-      const w = new Writer(6)
-      w.u32(d.version)
-      w.u16(d.numGlyphs)
-      return w.toBuffer()
+      const w_ = new Writer(6)
+      w_.u32(d_.version)
+      w_.u16(d_.numGlyphs)
+      return w_.toBuffer()
     }
     case 0x00010000: {
-      const w = new Writer(32)
-      w.u32(d.version)
-      w.u16(d.numGlyphs)
-      w.u16(d.maxPoints)
-      w.u16(d.maxContours)
-      w.u16(d.maxCompositePoints)
-      w.u16(d.maxCompositeContours)
-      w.u16(d.maxZones)
-      w.u16(d.maxTwilightPoints)
-      w.u16(d.maxStorage)
-      w.u16(d.maxFunctionDefs)
-      w.u16(d.maxInstructionDefs)
-      w.u16(d.maxStackElements)
-      w.u16(d.maxSizeOfInstructions)
-      w.u16(d.maxComponentElements)
-      w.u16(d.maxComponentDepth)
-      return w.toBuffer()
+      const w_ = new Writer(32)
+      w_.u32(d_.version)
+      w_.u16(d_.numGlyphs)
+      w_.u16(d_.maxPoints)
+      w_.u16(d_.maxContours)
+      w_.u16(d_.maxCompositePoints)
+      w_.u16(d_.maxCompositeContours)
+      w_.u16(d_.maxZones)
+      w_.u16(d_.maxTwilightPoints)
+      w_.u16(d_.maxStorage)
+      w_.u16(d_.maxFunctionDefs)
+      w_.u16(d_.maxInstructionDefs)
+      w_.u16(d_.maxStackElements)
+      w_.u16(d_.maxSizeOfInstructions)
+      w_.u16(d_.maxComponentElements)
+      w_.u16(d_.maxComponentDepth)
+      return w_.toBuffer()
     }
     default:
       throw new Error(`Unknown MaxpTable version`)

@@ -70,6 +70,6 @@ export class GetinfoSelector {
   }
 }
 
-export function readGetinfoSelector(r: Reader): GetinfoSelector {
-  return new GetinfoSelector(r.u32())
+export function readGetinfoSelector(r_: Reader): GetinfoSelector {
+  return new GetinfoSelector(r_.u32())
 }

@@ -124,8 +124,8 @@ export class GlyfCompositeFlags {
   }
 }
 
-export function readGlyfCompositeFlags(r: Reader): GlyfCompositeFlags {
-  return new GlyfCompositeFlags(r.u16())
+export function readGlyfCompositeFlags(r_: Reader): GlyfCompositeFlags {
+  return new GlyfCompositeFlags(r_.u16())
 }
 
 export class GlyfFlags {
@@ -205,6 +205,6 @@ export class GlyfFlags {
   }
 }
 
-export function readGlyfFlags(r: Reader): GlyfFlags {
-  return new GlyfFlags(r.u8())
+export function readGlyfFlags(r_: Reader): GlyfFlags {
+  return new GlyfFlags(r_.u8())
 }
