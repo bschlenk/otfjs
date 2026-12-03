@@ -3,12 +3,12 @@ import clsx from 'clsx'
 import {
   type CffGlyph,
   Font,
+  getPalettes,
   type GlyfGlyph,
   Glyph,
   glyphToColorSvg,
   type Node as SvgNode,
 } from 'otfjs'
-import { CpalTable } from 'otfjs/tables/cpal'
 
 import { GlyphEditor } from './glyph-editor'
 import { HintingDebug } from './hinting-debug'
@@ -59,7 +59,7 @@ export function AllGlyfView({
   const svgs: JSX.Element[] = []
 
   const head = font.getTable('head')
-  const cpal = font.getTableOrNull('CPAL')
+  const paletteCount = getPalettes(font).length
   const height = head.unitsPerEm
 
   for (const glyph of font.glyphs()) {
@@ -75,21 +75,25 @@ export function AllGlyfView({
   }
 
   return (
-    <GlyfContainer cpal={cpal} palette={palette} setPalette={setPalette}>
+    <GlyfContainer
+      paletteCount={paletteCount}
+      palette={palette}
+      setPalette={setPalette}
+    >
       {svgs}
     </GlyfContainer>
   )
 }
 
 interface GlyfContainerProps {
-  cpal: CpalTable | null
+  paletteCount: number
   children: React.ReactNode
   palette: number
   setPalette: (palette: number) => void
 }
 
 function GlyfContainer({
-  cpal,
+  paletteCount,
   children,
   palette,
   setPalette,
@@ -105,14 +109,14 @@ function GlyfContainer({
         value={scale}
         onChange={(e) => setScale(+e.target.value)}
       />
-      {cpal && (
+      {paletteCount > 0 && (
         <label>
           Palette
           <select
             value={palette}
             onChange={(e) => setPalette(+e.currentTarget.value)}
           >
-            {Array.from({ length: cpal.colorRecordIndices.length }, (_, i) => (
+            {Array.from({ length: paletteCount }, (_, i) => (
               <option key={i} value={i}>
                 {i}
               </option>

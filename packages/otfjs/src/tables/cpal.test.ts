@@ -1,7 +1,9 @@
 import { Reader, Writer } from '@otfjs/buffer'
 import { describe, expect, it } from 'vitest'
 
-import { getPalette } from '../fns/get-palette.js'
+import { getPalettes } from '../fns/get-palettes.js'
+import { buildFont } from '../font-builder.js'
+import { FontHandle } from '../font-handle.js'
 import {
   type CpalTable,
   PaletteType,
@@ -10,7 +12,7 @@ import {
 } from './cpal.js'
 
 describe('CPAL', () => {
-  it('reads color records from colorRecordsArrayOffset', () => {
+  it('reads palettes from colorRecordsArrayOffset', () => {
     const w = new Writer()
     w.u16(1) // version
     w.u16(1) // numPaletteEntries
@@ -34,9 +36,17 @@ describe('CPAL', () => {
       w.u8(a)
     }
 
-    const cpal = readCpalTable(new Reader(w.toBuffer()))
-    expect(getPalette(cpal, 0)).toEqual([{ r: 1, g: 2, b: 3, a: 1 }])
-    expect(getPalette(cpal, 1)).toEqual([{ r: 10, g: 20, b: 30, a: 0.2 }])
+    const font = new FontHandle(buildFont({ tables: { CPAL: w.toBuffer() } }))
+    expect(getPalettes(font)).toEqual([
+      [{ r: 1, g: 2, b: 3, a: 1 }],
+      [{ r: 10, g: 20, b: 30, a: 0.2 }],
+    ])
+    expect(getPalettes(font)).toBe(getPalettes(font))
+  })
+
+  it('gives no palettes for a font without CPAL', () => {
+    const font = new FontHandle(buildFont({ tables: {} }))
+    expect(getPalettes(font)).toEqual([])
   })
 
   it('round-trips version 0', () => {
