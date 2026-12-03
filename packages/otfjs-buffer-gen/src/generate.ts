@@ -499,8 +499,9 @@ function genReadLines(fields: Record<string, FieldDef>, indent: string) {
 
 function genOffsetTargetRead(field: OffsetDef, offset: string) {
   const { target } = field
+  // Offsets to the same struct give the same object
   if (target.kind === 'struct' || target.kind === 'versioned') {
-    return `read${target.name}(r_.subtable(${offset}))`
+    return `r_.follow(${offset}, read${target.name})`
   }
   if (target.kind === 'array') {
     if (typeof target.count === 'string') {

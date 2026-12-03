@@ -316,7 +316,7 @@ describe('generate', () => {
             const valuesOffset = r_.u32()
             const numLabels = r_.u16()
             const labelsOffset = r_.u32()
-            const child = readChild(r_.subtable(childOffset))
+            const child = r_.follow(childOffset, readChild)
             const values = r_.subtable(valuesOffset).array(numValues, (r_) => r_.u16())
             const labels = labelsOffset ? r_.subtable(labelsOffset).array(numLabels, (r_) => r_.u16()) : null
             return {
@@ -416,7 +416,7 @@ describe('generate', () => {
 
       export function readTable(r_: Reader): Table {
         const subtableOffset = r_.u32()
-        const subtable = readSubtable(r_.subtable(subtableOffset))
+        const subtable = r_.follow(subtableOffset, readSubtable)
 
         return {
           subtable,
