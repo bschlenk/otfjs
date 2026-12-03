@@ -11,11 +11,26 @@ import {
 export type NumberType =
   'u8' | 'i8' | 'u16' | 'i16' | 'u24' | 'u32' | 'i32' | 'f2dot14'
 
+/** An offset whose target hasn't been written yet. */
+interface PendingOffset {
+  /** Where the offset itself is. */
+  at: number
+  size: 2 | 4
+  write: (w: Writer) => void
+}
+
+/** A table that offsets are relative to. */
+interface TableScope {
+  start: number
+  offsets: PendingOffset[]
+}
+
 export class Writer {
   public data: ArrayBuffer
   public view: DataView
   public offset = 0
   private maxOffset = 0
+  #tables: TableScope[] = []
 
   constructor(size = 1024) {
     this.data = new ArrayBuffer(size)
@@ -157,8 +172,65 @@ export class Writer {
     return newOffset - offset
   }
 
+  /**
+   * Starts a table. Offsets written with `offset16` and `offset32` before the
+   * matching `endTable` are relative to the current position.
+   */
+  public beginTable(): void {
+    this.#tables.push({ start: this.offset, offsets: [] })
+  }
+
+  /**
+   * Ends the current table: writes the target of each of its offsets after
+   * it, in the order the offsets were written, and fills the offsets in.
+   * Each target is a table of its own, so offsets inside it are relative to
+   * the target.
+   */
+  public endTable(): void {
+    const table = this.#tables.pop()
+    assert(table !== undefined, 'endTable called without beginTable')
+
+    for (const { at, size, write } of table.offsets) {
+      const offset = this.offset - table.start
+      if (size === 2 && offset > 0xffff) {
+        throw new RangeError(`Offset ${offset} does not fit in 16 bits`)
+      }
+      this.at(at, (w) => (size === 2 ? w.u16(offset) : w.u32(offset)))
+
+      this.beginTable()
+      write(this)
+      this.endTable()
+    }
+  }
+
+  /**
+   * Reserves a 16-bit offset, and calls `write` to write its target when the
+   * current table ends.
+   */
+  public offset16(write: (w: Writer) => void): void {
+    this.#reserveOffset(2, write)
+  }
+
+  /**
+   * Reserves a 32-bit offset, and calls `write` to write its target when the
+   * current table ends.
+   */
+  public offset32(write: (w: Writer) => void): void {
+    this.#reserveOffset(4, write)
+  }
+
   public checksum() {
     return computeChecksum(new Uint8Array(this.data))
+  }
+
+  #reserveOffset(size: 2 | 4, write: (w: Writer) => void) {
+    const table = this.#tables.at(-1)
+    assert(
+      table !== undefined,
+      'offsets must be written between beginTable and endTable',
+    )
+    table.offsets.push({ at: this.offset, size, write })
+    this.skip(size)
   }
 
   private maybeResize(n: number) {
