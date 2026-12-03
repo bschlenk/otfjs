@@ -178,6 +178,10 @@ export class Writer {
    * the target of each offset is written after the table, in the order the
    * offsets were written, and the offset is filled in. Each target is a
    * table of its own, so offsets inside it are relative to the target.
+   *
+   * A target whose bytes, including everything it points to, match an
+   * earlier target of the same table isn't written again; its offset points
+   * at the earlier one.
    */
   public table(write: (w: Writer) => void): void {
     const table: TableScope = { start: this.offset, offsets: [] }
@@ -188,13 +192,27 @@ export class Writer {
       this.#tables.pop()
     }
 
+    // Targets written so far, so identical ones can be shared
+    const written: { start: number; end: number }[] = []
+
     for (const { at, size, write: writeTarget } of table.offsets) {
-      const offset = this.offset - table.start
+      let start = this.offset
+      this.table(writeTarget)
+      const end = this.offset
+
+      const same = written.find((t) => this.#sameBytes(t.start, t.end, start))
+      if (same) {
+        this.#truncate(start)
+        start = same.start
+      } else {
+        written.push({ start, end })
+      }
+
+      const offset = start - table.start
       if (size === 2 && offset > 0xffff) {
         throw new RangeError(`Offset ${offset} does not fit in 16 bits`)
       }
       this.at(at, (w) => (size === 2 ? w.u16(offset) : w.u32(offset)))
-      this.table(writeTarget)
     }
   }
 
@@ -216,6 +234,23 @@ export class Writer {
 
   public checksum() {
     return computeChecksum(new Uint8Array(this.data))
+  }
+
+  /** Whether the bytes from `start` to `end` repeat from `other` to the end. */
+  #sameBytes(start: number, end: number, other: number): boolean {
+    if (end - start !== this.offset - other) return false
+    const bytes = new Uint8Array(this.data)
+    for (let i = 0; i < end - start; ++i) {
+      if (bytes[start + i] !== bytes[other + i]) return false
+    }
+    return true
+  }
+
+  /** Drops everything from `offset` on, zeroing it, since `skip` doesn't. */
+  #truncate(offset: number) {
+    new Uint8Array(this.data, offset, this.length - offset).fill(0)
+    this.offset = offset
+    this.maxOffset = offset
   }
 
   #reserveOffset(size: 2 | 4, write: (w: Writer) => void) {
