@@ -41,8 +41,8 @@ export function generate(
 
   // Also collect the flags and structs that fields use, whether or not the
   // module exports them. Structs used by other structs are written into
-  // their parent's writer, so they're generated differently, and before
-  // the structs that use them.
+  // their parent's writer, so they're generated differently, and after the
+  // structs that use them.
   const nestedStructs: StructDef[] = []
   const nestedNames = new Set<string>()
   const visit = (fields: Record<string, FieldDef>) => {
@@ -53,8 +53,8 @@ export function generate(
         flagsDefs.push(type)
       } else if (type.kind === 'struct' && !nestedNames.has(type.name)) {
         nestedNames.add(type.name)
-        visit(type.fields)
         nestedStructs.push(type)
+        visit(type.fields)
       }
     }
   }
@@ -85,14 +85,6 @@ export function generate(
     blocks.push(genFlagsClass(def), genFlagsReader(def))
   }
 
-  for (const def of nestedStructs) {
-    blocks.push(
-      genStructInterface(def),
-      genStructReader(def),
-      genNestedStructWriter(def),
-    )
-  }
-
   for (const def of topLevelStructs) {
     blocks.push(
       genStructInterface(def),
@@ -111,6 +103,14 @@ export function generate(
 
   for (const def of additiveDefs) {
     blocks.push(genAdditiveCode(def))
+  }
+
+  for (const def of nestedStructs) {
+    blocks.push(
+      genStructInterface(def),
+      genStructReader(def),
+      genNestedStructWriter(def),
+    )
   }
 
   const body = blocks.join('\n\n')
@@ -392,13 +392,13 @@ function genArrayReadExpr(field: ArrayDef): string {
 
 function genBytesReadExpr(field: BytesDef): string {
   const { count } = field
-  return `r.u8Array(${typeof count === 'number' ? count : countToEnd(1)})`
+  return typeof count === 'number' ? `r.u8Array(${count})` : `r.u8Array()`
 }
 
 /** The number of elements of `size` bytes left in the reader. */
 function countToEnd(size: number): string {
-  if (size === 1) return 'r.length - r.offset'
-  return `Math.floor((r.length - r.offset) / ${size})`
+  if (size === 1) return 'r.remaining'
+  return `Math.floor(r.remaining / ${size})`
 }
 
 function genArrayElementReader(field: ArrayDef): string {
@@ -448,7 +448,7 @@ function genStructWriterLines(def: StructDef) {
       return `  w.${typeToFn(field.type)}(${formatValue(field.value)})`
     }
     if (field.kind === 'array') {
-      return `  for (const item of d.${name}) {\n    ${genArrayElementWriter(field)}\n  }`
+      return genArrayWrite(field, `d.${name}`, '  ')
     }
     if (field.kind === 'flags') {
       return `  w.${typeToFn(field.type)}(d.${name}.value)`
@@ -475,6 +475,30 @@ function getArrayForCountField(
   }
   throw new Error(`No array field found for count field '${countFieldName}'`)
 }
+
+/**
+ * Writes every element of an array. Numeric elements use `Writer.array`;
+ * others are written one at a time.
+ */
+function genArrayWrite(field: ArrayDef, ref: string, indent: string): string {
+  const { element } = field
+  if (element.kind === 'primitive' && WRITER_ARRAY_TYPES.has(element.type)) {
+    return `${indent}w.array('${element.type}', ${ref})`
+  }
+  return `${indent}for (const item of ${ref}) {\n${indent}  ${genArrayElementWriter(field)}\n${indent}}`
+}
+
+/** The types `Writer.array` can write. */
+const WRITER_ARRAY_TYPES = new Set<PrimitiveType>([
+  'u8',
+  'i8',
+  'u16',
+  'i16',
+  'u24',
+  'u32',
+  'i32',
+  'f2dot14',
+])
 
 function genArrayElementWriter(field: ArrayDef): string {
   const { element } = field
@@ -578,7 +602,7 @@ function genVersionedWriter(def: VersionedDef) {
         return `      write${field.name}(w, d.${name})`
       }
       if (field.kind === 'array') {
-        return `      for (const item of d.${name}) {\n        ${genArrayElementWriter(field)}\n      }`
+        return genArrayWrite(field, `d.${name}`, '      ')
       }
       if (countFields.has(name)) {
         return `      w.${typeToFn((field as { type: PrimitiveType }).type)}(d.${getArrayForCountField(name, v.struct.fields)}.length)`
@@ -794,7 +818,7 @@ function genFieldWriteExpr(
   }
   if (field.kind === 'struct') return `write${field.name}(w, ${ref})`
   if (field.kind === 'array') {
-    return `for (const item of ${ref}) {\n  ${genArrayElementWriter(field)}\n}`
+    return genArrayWrite(field, ref, '')
   }
   return `w.${typeToFn(field.type)}(${ref})`
 }
@@ -807,11 +831,14 @@ function genAliasCode(def: AliasDef) {
     throw new Error(`${def.name}: an alias's array count must be s.toEnd`)
   }
   const doc = def.doc ? `/** ${def.doc} */\n` : ''
-  const size = computeWriterSize({ d: field }, 0)!.replace('d.d.', 'd.')
+  // Bytes are already in their written form
   const write =
     field.kind === 'bytes' ?
-      `  w.buffer(d)`
-    : `  for (const item of d) {\n    ${genArrayElementWriter(field)}\n  }`
+      `  return d`
+    : `\
+  const w = new Writer(${computeWriterSize({ d: field }, 0)!.replace('d.d.', 'd.')})
+${genArrayWrite(field, 'd', '  ')}
+  return w.toBuffer()`
   return `\
 ${doc}export type ${def.name} = ${fieldToTs(field)}
 
@@ -820,9 +847,7 @@ export function read${def.name}(r: Reader): ${def.name} {
 }
 
 export function write${def.name}(d: ${def.name}): Uint8Array {
-  const w = new Writer(${size})
 ${write}
-  return w.toBuffer()
 }`
 }
 

@@ -23,26 +23,6 @@ describe('generate', () => {
       // Run \`pnpm generate\` to regenerate. Do not edit manually.
       import { type Reader, Writer } from '@otfjs/buffer'
 
-      export interface Metric {
-        advance: number
-        bearing: number
-      }
-
-      export function readMetric(r: Reader): Metric {
-        const advance = r.u16()
-        const bearing = r.i16()
-
-        return {
-          advance,
-          bearing,
-        }
-      }
-
-      export function writeMetric(w: Writer, d: Metric): void {
-        w.u16(d.advance)
-        w.i16(d.bearing)
-      }
-
       export interface Table {
         metrics: Metric[]
         bearings: number[]
@@ -64,11 +44,29 @@ describe('generate', () => {
         for (const item of d.metrics) {
           writeMetric(w, item)
         }
-        for (const item of d.bearings) {
-          w.i16(item)
-        }
+        w.array('i16', d.bearings)
 
         return w.toBuffer()
+      }
+
+      export interface Metric {
+        advance: number
+        bearing: number
+      }
+
+      export function readMetric(r: Reader): Metric {
+        const advance = r.u16()
+        const bearing = r.i16()
+
+        return {
+          advance,
+          bearing,
+        }
+      }
+
+      export function writeMetric(w: Writer, d: Metric): void {
+        w.u16(d.advance)
+        w.i16(d.bearing)
       }
       "
     `)
@@ -104,9 +102,7 @@ describe('generate', () => {
         const w = new Writer(2 + d.values.length * 2)
 
         w.u16(d.countX2)
-        for (const item of d.values) {
-          w.u16(item)
-        }
+        w.array('u16', d.values)
 
         return w.toBuffer()
       }
@@ -136,7 +132,7 @@ describe('generate', () => {
 
       export function readTable(r: Reader): Table {
         const version = r.u16()
-        const values = r.array(Math.floor((r.length - r.offset) / 2), (r) => r.i16())
+        const values = r.array(Math.floor(r.remaining / 2), (r) => r.i16())
 
         return {
           version,
@@ -148,9 +144,7 @@ describe('generate', () => {
         const w = new Writer(2 + d.values.length * 2)
 
         w.u16(d.version)
-        for (const item of d.values) {
-          w.i16(item)
-        }
+        w.array('i16', d.values)
 
         return w.toBuffer()
       }
@@ -162,7 +156,7 @@ describe('generate', () => {
 
       export function readBytes(r: Reader): Bytes {
         const version = r.u16()
-        const data = r.u8Array(r.length - r.offset)
+        const data = r.u8Array()
 
         return {
           version,
@@ -195,27 +189,23 @@ describe('generate', () => {
       export type Values = number[]
 
       export function readValues(r: Reader): Values {
-        return r.array(Math.floor((r.length - r.offset) / 2), (r) => r.i16())
+        return r.array(Math.floor(r.remaining / 2), (r) => r.i16())
       }
 
       export function writeValues(d: Values): Uint8Array {
         const w = new Writer(d.length * 2)
-        for (const item of d) {
-          w.i16(item)
-        }
+        w.array('i16', d)
         return w.toBuffer()
       }
 
       export type Program = Uint8Array
 
       export function readProgram(r: Reader): Program {
-        return r.u8Array(r.length - r.offset)
+        return r.u8Array()
       }
 
       export function writeProgram(d: Program): Uint8Array {
-        const w = new Writer(d.length)
-        w.buffer(d)
-        return w.toBuffer()
+        return d
       }
       "
     `)
@@ -265,7 +255,9 @@ describe('generate', () => {
     )
 
     expect(() =>
-      gen({ T: s.struct('T', { items: s.array(s.toEnd, Inner) }) }),
+      gen({
+        T: s.struct('T', { count: s.u16(), items: s.array('count', Inner) }),
+      }),
     ).toThrow('Inner: args are only supported in top-level structs')
   })
 

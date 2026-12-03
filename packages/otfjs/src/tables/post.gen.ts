@@ -168,9 +168,7 @@ export function writePostTable(d: PostTable): Uint8Array {
       w.u32(d.minMemType1)
       w.u32(d.maxMemType1)
       w.u16(d.glyphNameIndexes.length)
-      for (const item of d.glyphNameIndexes) {
-        w.u16(item)
-      }
+      w.array('u16', d.glyphNameIndexes)
       return w.toBuffer()
     }
     case 0x00030000: {
