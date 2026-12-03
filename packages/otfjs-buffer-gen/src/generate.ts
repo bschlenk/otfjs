@@ -274,20 +274,7 @@ function validateCounts(
 
 function genStructInterface(def: StructDef) {
   validateCounts(def.name, def.fields, def.args)
-  const countFields = getCountFields(def.fields)
-  const fields = Object.entries(def.fields)
-    .filter(
-      ([name, field]) =>
-        field.kind !== 'reserved' &&
-        field.kind !== 'fixed' &&
-        !countFields.has(name),
-    )
-    .map(([name, field]) => {
-      const doc = 'doc' in field && field.doc ? `  /** ${field.doc} */\n` : ''
-      return `${doc}  ${name}: ${fieldToTs(field)}`
-    })
-    .join('\n')
-  const iface = `export interface ${def.name} {\n${fields}\n}`
+  const iface = `export interface ${def.name} {\n${genInterfaceFields(def.fields)}\n}`
   return hasDefaults(def.fields) ?
       `${iface}\n\n${genInitInterface(def)}`
     : iface
@@ -330,38 +317,60 @@ function assertNoDefaults(name: string, fields: Record<string, FieldDef>) {
 }
 
 function genStructReader(def: StructDef) {
-  const countFields = getCountFields(def.fields)
-  const lines = Object.entries(def.fields).map(([name, field]) => {
-    if (field.kind === 'reserved') return `  r.skip(${field.bytes})`
-    if (field.kind === 'fixed') {
-      const val = formatValue(field.value)
-      return `  if (r.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
-    }
-    return `  const ${name} = ${genFieldReadExpr(field)}`
-  })
-
-  const returnFields = Object.entries(def.fields)
-    .filter(
-      ([name, field]) =>
-        field.kind !== 'reserved' &&
-        field.kind !== 'fixed' &&
-        !countFields.has(name),
-    )
-    .map(([name]) => `    ${name},`)
-    .join('\n')
-
   const params = Object.entries(def.args ?? {})
     .map(([name, arg]) => `, ${name}: ${primitiveToTs(arg.type)}`)
     .join('')
 
   return `\
 export function read${def.name}(r: Reader${params}): ${def.name} {
-${lines.join('\n')}
+${genReadLines(def.fields, '  ').join('\n')}
 
   return {
-${returnFields}
+${genReturnFields(def.fields, '    ')}
   }
 }`
+}
+
+/** The interface's fields: everything the reader keeps. */
+function genInterfaceFields(fields: Record<string, FieldDef>) {
+  return keptFields(fields)
+    .map(([name, field]) => {
+      const doc = 'doc' in field && field.doc ? `  /** ${field.doc} */\n` : ''
+      return `${doc}  ${name}: ${fieldToTs(field)}`
+    })
+    .join('\n')
+}
+
+/** Reads each field into a local named after it. */
+function genReadLines(fields: Record<string, FieldDef>, indent: string) {
+  return Object.entries(fields).map(([name, field]) => {
+    if (field.kind === 'reserved') return `${indent}r.skip(${field.bytes})`
+    if (field.kind === 'fixed') {
+      const val = formatValue(field.value)
+      return `${indent}if (r.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
+    }
+    return `${indent}const ${name} = ${genFieldReadExpr(field)}`
+  })
+}
+
+function genReturnFields(fields: Record<string, FieldDef>, indent: string) {
+  return keptFields(fields)
+    .map(([name]) => `${indent}${name},`)
+    .join('\n')
+}
+
+/**
+ * The fields the reader keeps. Reserved and fixed fields aren't, and
+ * neither are counts, which writers derive.
+ */
+function keptFields(fields: Record<string, FieldDef>) {
+  const countFields = getCountFields(fields)
+  return Object.entries(fields).filter(
+    ([name, field]) =>
+      field.kind !== 'reserved' &&
+      field.kind !== 'fixed' &&
+      !countFields.has(name),
+  )
 }
 
 /** Reads any field but reserved and fixed ones, which aren't kept. */
@@ -418,7 +427,7 @@ function genStructWriter(def: StructDef) {
 export function write${def.name}(d: ${input}): Uint8Array {
   const w = ${writerInit}
 
-${genStructWriterLines(def).join('\n')}
+${genWriteLines(def.fields, '  ').join('\n')}
 
   return w.toBuffer()
 }`
@@ -435,32 +444,35 @@ function genNestedStructWriter(def: StructDef) {
   assertNoDefaults(def.name, def.fields)
   return `\
 export function write${def.name}(w: Writer, d: ${def.name}): void {
-${genStructWriterLines(def).join('\n')}
+${genWriteLines(def.fields, '  ').join('\n')}
 }`
 }
 
-function genStructWriterLines(def: StructDef) {
-  const countFields = getCountFields(def.fields)
-  return Object.entries(def.fields).map(([name, field]) => {
-    if (field.kind === 'reserved') return `  w.skip(${field.bytes})`
-    if (field.kind === 'bytes') return `  w.buffer(d.${name})`
+/** Writes each field of `d`. */
+function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
+  const countFields = getCountFields(fields)
+  return Object.entries(fields).map(([name, field]) => {
+    if (field.kind === 'reserved') return `${indent}w.skip(${field.bytes})`
+    if (field.kind === 'bytes') return `${indent}w.buffer(d.${name})`
     if (field.kind === 'fixed') {
-      return `  w.${typeToFn(field.type)}(${formatValue(field.value)})`
+      return `${indent}w.${typeToFn(field.type)}(${formatValue(field.value)})`
     }
     if (field.kind === 'array') {
-      return genArrayWrite(field, `d.${name}`, '  ')
+      return genArrayWrite(field, `d.${name}`, indent)
     }
     if (field.kind === 'flags') {
-      return `  w.${typeToFn(field.type)}(d.${name}.value)`
+      return `${indent}w.${typeToFn(field.type)}(d.${name}.value)`
     }
-    if (field.kind === 'struct') return `  write${field.name}(w, d.${name})`
+    if (field.kind === 'struct') {
+      return `${indent}write${field.name}(w, d.${name})`
+    }
     if (countFields.has(name)) {
-      return `  w.${typeToFn((field as { type: PrimitiveType }).type)}(d.${getArrayForCountField(name, def.fields)}.length)`
+      return `${indent}w.${typeToFn(field.type)}(d.${getArrayForCountField(name, fields)}.length)`
     }
     if (field.default !== undefined) {
-      return `  w.${typeToFn(field.type)}(d.${name} ?? ${formatValue(field.default)})`
+      return `${indent}w.${typeToFn(field.type)}(d.${name} ?? ${formatValue(field.default)})`
     }
-    return `  w.${typeToFn(field.type)}(d.${name})`
+    return `${indent}w.${typeToFn(field.type)}(d.${name})`
   })
 }
 
@@ -530,43 +542,15 @@ function genVariantInterface(
   versionType: PrimitiveType,
 ) {
   const versionHex = formatVersionHex(variant.version, versionType)
-  const countFields = getCountFields(variant.struct.fields)
-  const fields = Object.entries(variant.struct.fields)
-    .filter(
-      ([name, field]) =>
-        field.kind !== 'reserved' &&
-        field.kind !== 'fixed' &&
-        !countFields.has(name),
-    )
-    .map(([name, field]) => {
-      const doc = 'doc' in field && field.doc ? `  /** ${field.doc} */\n` : ''
-      return `${doc}  ${name}: ${fieldToTs(field)}`
-    })
-    .join('\n')
+  const fields = genInterfaceFields(variant.struct.fields)
   return `export interface ${variant.struct.name} {\n  version: ${versionHex}\n${fields}\n}`
 }
 
 function genVersionedReader(def: VersionedDef) {
   const cases = def.variants.map((v) => {
     const versionHex = formatVersionHex(v.version, def.versionType)
-    const lines = Object.entries(v.struct.fields).map(([name, field]) => {
-      if (field.kind === 'reserved') return `      r.skip(${field.bytes})`
-      if (field.kind === 'fixed') {
-        const val = formatValue(field.value)
-        return `      if (r.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
-      }
-      return `      const ${name} = ${genFieldReadExpr(field)}`
-    })
-    const countFields = getCountFields(v.struct.fields)
-    const returnFields = Object.entries(v.struct.fields)
-      .filter(
-        ([name, field]) =>
-          field.kind !== 'reserved' &&
-          field.kind !== 'fixed' &&
-          !countFields.has(name),
-      )
-      .map(([name]) => `        ${name},`)
-      .join('\n')
+    const lines = genReadLines(v.struct.fields, '      ')
+    const returnFields = genReturnFields(v.struct.fields, '        ')
     return `    case ${versionHex}: {\n${lines.join('\n')}\n      return {\n        version,\n${returnFields}\n      }\n    }`
   })
 
@@ -584,31 +568,11 @@ ${cases.join('\n')}
 function genVersionedWriter(def: VersionedDef) {
   const cases = def.variants.map((v) => {
     const versionHex = formatVersionHex(v.version, def.versionType)
-    const countFields = getCountFields(v.struct.fields)
     const size = computeWriterSize(
       v.struct.fields,
       primitiveSize(def.versionType),
     )
-    const lines = Object.entries(v.struct.fields).map(([name, field]) => {
-      if (field.kind === 'reserved') return `      w.skip(${field.bytes})`
-      if (field.kind === 'bytes') return `      w.buffer(d.${name})`
-      if (field.kind === 'fixed') {
-        return `      w.${typeToFn(field.type)}(${formatValue(field.value)})`
-      }
-      if (field.kind === 'flags') {
-        return `      w.${typeToFn(field.type)}(d.${name}.value)`
-      }
-      if (field.kind === 'struct') {
-        return `      write${field.name}(w, d.${name})`
-      }
-      if (field.kind === 'array') {
-        return genArrayWrite(field, `d.${name}`, '      ')
-      }
-      if (countFields.has(name)) {
-        return `      w.${typeToFn((field as { type: PrimitiveType }).type)}(d.${getArrayForCountField(name, v.struct.fields)}.length)`
-      }
-      return `      w.${typeToFn(field.type)}(d.${name})`
-    })
+    const lines = genWriteLines(v.struct.fields, '      ')
     const writerInit = size === null ? `new Writer()` : `new Writer(${size})`
     return `    case ${versionHex}: {\n      const w = ${writerInit}\n      w.${typeToFn(def.versionType)}(d.version)\n${lines.join('\n')}\n      return w.toBuffer()\n    }`
   })
