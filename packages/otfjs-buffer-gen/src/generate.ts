@@ -210,8 +210,8 @@ ${json}
 
 function genFlagsReader(def: FlagsDef) {
   return `\
-export function read${def.name}(r: Reader): ${def.name} {
-  return new ${def.name}(r.${typeToFn(def.type)}())
+export function read${def.name}(r_: Reader): ${def.name} {
+  return new ${def.name}(r_.${typeToFn(def.type)}())
 }`
 }
 
@@ -238,17 +238,17 @@ function getDerivedFields(fields: Record<string, FieldDef>) {
   }
   for (const [name, field] of Object.entries(fields)) {
     if (field.kind === 'array' && typeof field.count === 'string') {
-      add(field.count, `d.${name}`)
+      add(field.count, `d_.${name}`)
     }
     if (field.kind !== 'offset') continue
-    if (field.length) add(field.length, `d.${name}`)
+    if (field.length) add(field.length, `d_.${name}`)
     const { target } = field
     if (
       target.kind === 'array' &&
       typeof target.count === 'string' &&
       !field.nullable
     ) {
-      add(target.count, `d.${name}`)
+      add(target.count, `d_.${name}`)
     }
   }
   return derived
@@ -355,11 +355,11 @@ function assertNoDefaults(name: string, fields: Record<string, FieldDef>) {
 
 function genStructReader(def: StructDef) {
   const params = Object.entries(def.args ?? {})
-    .map(([name, arg]) => `, ${local(name)}: ${primitiveToTs(arg.type)}`)
+    .map(([name, arg]) => `, ${name}: ${primitiveToTs(arg.type)}`)
     .join('')
 
   return `\
-export function read${def.name}(r: Reader${params}): ${def.name} {
+export function read${def.name}(r_: Reader${params}): ${def.name} {
 ${genReadLines(def.fields, '  ').join('\n')}
 
   return {
@@ -381,15 +381,15 @@ function genInterfaceFields(fields: Record<string, FieldDef>) {
 /** Reads each field into a local named after it. */
 function genReadLines(fields: Record<string, FieldDef>, indent: string) {
   const lines = Object.entries(fields).map(([name, field]) => {
-    if (field.kind === 'reserved') return `${indent}r.skip(${field.bytes})`
+    if (field.kind === 'reserved') return `${indent}r_.skip(${field.bytes})`
     if (field.kind === 'fixed') {
       const val = formatValue(field.value)
-      return `${indent}if (r.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
+      return `${indent}if (r_.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
     }
     if (field.kind === 'offset') {
-      return `${indent}const ${name}Offset = r.${field.type}()`
+      return `${indent}const ${name}Offset = r_.${field.type}()`
     }
-    return `${indent}const ${local(name)} = ${genFieldReadExpr(field)}`
+    return `${indent}const ${name} = ${genFieldReadExpr(field)}`
   })
   // Follow offsets once the struct is read, so counts and lengths can come
   // after them
@@ -398,8 +398,8 @@ function genReadLines(fields: Record<string, FieldDef>, indent: string) {
     const target = genOffsetTargetRead(field, `${name}Offset`)
     lines.push(
       field.nullable ?
-        `${indent}const ${local(name)} = ${name}Offset ? ${target} : null`
-      : `${indent}const ${local(name)} = ${target}`,
+        `${indent}const ${name} = ${name}Offset ? ${target} : null`
+      : `${indent}const ${name} = ${target}`,
     )
   }
   return lines
@@ -408,21 +408,21 @@ function genReadLines(fields: Record<string, FieldDef>, indent: string) {
 function genOffsetTargetRead(field: OffsetDef, offset: string) {
   const { target } = field
   if (target.kind === 'struct') {
-    return `read${target.name}(r.subtable(${offset}))`
+    return `read${target.name}(r_.subtable(${offset}))`
   }
   if (target.kind === 'array') {
-    return `r.subtable(${offset}).array(${localExpr(target.count as string)}, ${genArrayElementReader(target)})`
+    return `r_.subtable(${offset}).array(${target.count as string}, ${genArrayElementReader(target)})`
   }
   if (field.length !== undefined) {
-    return `r.subtable(${offset}, ${local(field.length)}).u8Array()`
+    return `r_.subtable(${offset}, ${field.length}).u8Array()`
   }
   const count = typeof target.count === 'number' ? target.count : ''
-  return `r.subtable(${offset}).u8Array(${count})`
+  return `r_.subtable(${offset}).u8Array(${count})`
 }
 
 function genReturnFields(fields: Record<string, FieldDef>, indent: string) {
   return keptFields(fields)
-    .map(([name]) => `${indent}${returnField(name)}`)
+    .map(([name]) => `${indent}${name},`)
     .join('\n')
 }
 
@@ -442,16 +442,16 @@ function keptFields(fields: Record<string, FieldDef>) {
 function genFieldReadExpr(field: FieldDef): string {
   if (field.kind === 'bytes') return genBytesReadExpr(field)
   if (field.kind === 'array') return genArrayReadExpr(field)
-  if (field.kind === 'flags') return `read${field.name}(r)`
-  if (field.kind === 'struct') return `read${field.name}(r)`
-  return `r.${typeToFn((field as { type: PrimitiveType }).type)}()`
+  if (field.kind === 'flags') return `read${field.name}(r_)`
+  if (field.kind === 'struct') return `read${field.name}(r_)`
+  return `r_.${typeToFn((field as { type: PrimitiveType }).type)}()`
 }
 
 function genArrayReadExpr(field: ArrayDef): string {
   const { count, element } = field
   let n: string
   if (typeof count === 'string') {
-    n = localExpr(count)
+    n = count
   } else {
     const size = elementSize(element)
     if (size === null) {
@@ -461,24 +461,24 @@ function genArrayReadExpr(field: ArrayDef): string {
     }
     n = countToEnd(size)
   }
-  return `r.array(${n}, ${genArrayElementReader(field)})`
+  return `r_.array(${n}, ${genArrayElementReader(field)})`
 }
 
 function genBytesReadExpr(field: BytesDef): string {
   const { count } = field
-  return typeof count === 'number' ? `r.u8Array(${count})` : `r.u8Array()`
+  return typeof count === 'number' ? `r_.u8Array(${count})` : `r_.u8Array()`
 }
 
 /** The number of elements of `size` bytes left in the reader. */
 function countToEnd(size: number): string {
   if (size === 1) return 'r.remaining'
-  return `Math.floor(r.remaining / ${size})`
+  return `Math.floor(r_.remaining / ${size})`
 }
 
 function genArrayElementReader(field: ArrayDef): string {
   const { element } = field
   if (element.kind === 'primitive') {
-    return `(r) => r.${typeToFn(element.type)}()`
+    return `(r_) => r_.${typeToFn(element.type)}()`
   }
   if (element.kind === 'flags') return `read${element.name}`
   return `read${element.name}`
@@ -492,10 +492,10 @@ function genStructWriter(def: StructDef) {
   )
   const gap = hasOffsets(fields) ? '' : '\n'
   return `\
-export function write${def.name}(d: ${input}): Uint8Array {
-  const w = ${genWriterInit(fields, 0)}
+export function write${def.name}(d_: ${input}): Uint8Array {
+  const w_ = ${genWriterInit(fields, 0)}
 ${gap}${lines.join('\n')}
-${gap}  return w.toBuffer()
+${gap}  return w_.toBuffer()
 }`
 }
 
@@ -506,7 +506,7 @@ function genWriterInit(fields: Record<string, FieldDef>, baseSize: number) {
 }
 
 /**
- * Wraps a top-level struct's lines in `w.table` if it has offsets, so they
+ * Wraps a top-level struct's lines in `w_.table` if it has offsets, so they
  * are relative to its start and their targets are written after it.
  */
 function genInTable(
@@ -515,7 +515,11 @@ function genInTable(
   genLines: (indent: string) => string[],
 ) {
   if (!hasOffsets(fields)) return genLines(indent)
-  return [`${indent}w.table(() => {`, ...genLines(indent + '  '), `${indent}})`]
+  return [
+    `${indent}w_.table(() => {`,
+    ...genLines(indent + '  '),
+    `${indent}})`,
+  ]
 }
 
 /**
@@ -544,7 +548,7 @@ function genNestedStructWriter(def: StructDef) {
   }
   assertNoDefaults(def.name, def.fields)
   return `\
-export function write${def.name}(w: Writer, d: ${def.name}): void {
+export function write${def.name}(w_: Writer, d_: ${def.name}): void {
 ${genWriteLines(def.fields, '  ').join('\n')}
 }`
 }
@@ -553,45 +557,45 @@ ${genWriteLines(def.fields, '  ').join('\n')}
 function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
   const derived = getDerivedFields(fields)
   return Object.entries(fields).map(([name, field]) => {
-    if (field.kind === 'reserved') return `${indent}w.skip(${field.bytes})`
-    if (field.kind === 'bytes') return `${indent}w.buffer(d.${name})`
+    if (field.kind === 'reserved') return `${indent}w_.skip(${field.bytes})`
+    if (field.kind === 'bytes') return `${indent}w_.buffer(d_.${name})`
     if (field.kind === 'fixed') {
-      return `${indent}w.${typeToFn(field.type)}(${formatValue(field.value)})`
+      return `${indent}w_.${typeToFn(field.type)}(${formatValue(field.value)})`
     }
     if (field.kind === 'array') {
-      return genArrayWrite(field, `d.${name}`, indent)
+      return genArrayWrite(field, `d_.${name}`, indent)
     }
     if (field.kind === 'flags') {
-      return `${indent}w.${typeToFn(field.type)}(d.${name}.value)`
+      return `${indent}w_.${typeToFn(field.type)}(d_.${name}.value)`
     }
     if (field.kind === 'struct') {
-      return `${indent}write${field.name}(w, d.${name})`
+      return `${indent}write${field.name}(w_, d_.${name})`
     }
     if (field.kind === 'offset') return genOffsetWrite(field, name, indent)
     const value = derived.get(name)
     if (value !== undefined) {
-      return `${indent}w.${typeToFn(field.type)}(${value})`
+      return `${indent}w_.${typeToFn(field.type)}(${value})`
     }
     if (field.default !== undefined) {
-      return `${indent}w.${typeToFn(field.type)}(d.${name} ?? ${formatValue(field.default)})`
+      return `${indent}w_.${typeToFn(field.type)}(d_.${name} ?? ${formatValue(field.default)})`
     }
-    return `${indent}w.${typeToFn(field.type)}(d.${name})`
+    return `${indent}w_.${typeToFn(field.type)}(d_.${name})`
   })
 }
 
 /** Reserves the offset, and queues its target to be written. */
 function genOffsetWrite(field: OffsetDef, name: string, indent: string) {
   if (!field.nullable) {
-    return `${indent}${genOffsetReserve(field, `d.${name}`, indent)}`
+    return `${indent}${genOffsetReserve(field, `d_.${name}`, indent)}`
   }
-  // A local, since the null check doesn't narrow d.${name} in the callback
+  // A local, since the null check doesn't narrow d_.${name} in the callback
   const inner = indent + '  '
   return `\
-${indent}if (d.${name} === null) {
-${inner}w.${field.type}(0)
+${indent}if (d_.${name} === null) {
+${inner}w_.${field.type}(0)
 ${indent}} else {
-${inner}const ${local(name)} = d.${name}
-${inner}${genOffsetReserve(field, local(name), inner)}
+${inner}const ${name} = d_.${name}
+${inner}${genOffsetReserve(field, name, inner)}
 ${indent}}`
 }
 
@@ -599,13 +603,13 @@ function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
   const { target } = field
   let write: string
   if (target.kind === 'struct') {
-    write = `write${target.name}(w, ${ref})`
+    write = `write${target.name}(w_, ${ref})`
   } else if (target.kind === 'bytes') {
-    write = `w.buffer(${ref})`
+    write = `w_.buffer(${ref})`
   } else {
     write = `{\n${genArrayWrite(target, ref, indent + '  ')}\n${indent}}`
   }
-  return `w.offset${field.type === 'u16' ? 16 : 32}(() => ${write})`
+  return `w_.offset${field.type === 'u16' ? 16 : 32}(() => ${write})`
 }
 
 /**
@@ -615,7 +619,7 @@ function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
 function genArrayWrite(field: ArrayDef, ref: string, indent: string): string {
   const { element } = field
   if (element.kind === 'primitive' && WRITER_ARRAY_TYPES.has(element.type)) {
-    return `${indent}w.array('${element.type}', ${ref})`
+    return `${indent}w_.array('${element.type}', ${ref})`
   }
   return `${indent}for (const item of ${ref}) {\n${indent}  ${genArrayElementWriter(field)}\n${indent}}`
 }
@@ -634,11 +638,11 @@ const WRITER_ARRAY_TYPES = new Set<PrimitiveType>([
 
 function genArrayElementWriter(field: ArrayDef): string {
   const { element } = field
-  if (element.kind === 'primitive') return `w.${typeToFn(element.type)}(item)`
+  if (element.kind === 'primitive') return `w_.${typeToFn(element.type)}(item)`
   if (element.kind === 'flags') {
-    return `w.${typeToFn(element.type)}(item.value)`
+    return `w_.${typeToFn(element.type)}(item.value)`
   }
-  return `write${element.name}(w, item)`
+  return `write${element.name}(w_, item)`
 }
 
 // ---- Versioned generation ---------------------------------------------------
@@ -675,8 +679,8 @@ function genVersionedReader(def: VersionedDef) {
   })
 
   return `\
-export function read${def.name}(r: Reader): ${def.name} {
-  const version = r.${typeToFn(def.versionType)}()
+export function read${def.name}(r_: Reader): ${def.name} {
+  const version = r_.${typeToFn(def.versionType)}()
   switch (version) {
 ${cases.join('\n')}
     default:
@@ -691,19 +695,19 @@ function genVersionedWriter(def: VersionedDef) {
     const fields = v.struct.fields
     const writerInit = genWriterInit(fields, primitiveSize(def.versionType))
     const lines = [
-      `      const w = ${writerInit}`,
+      `      const w_ = ${writerInit}`,
       ...genInTable(fields, '      ', (indent) => [
-        `${indent}w.${typeToFn(def.versionType)}(d.version)`,
+        `${indent}w_.${typeToFn(def.versionType)}(d_.version)`,
         ...genWriteLines(fields, indent),
       ]),
-      `      return w.toBuffer()`,
+      `      return w_.toBuffer()`,
     ]
     return `    case ${versionHex}: {\n${lines.join('\n')}\n    }`
   })
 
   return `\
-export function write${def.name}(d: ${def.name}): Uint8Array {
-  switch (d.version) {
+export function write${def.name}(d_: ${def.name}): Uint8Array {
+  switch (d_.version) {
 ${cases.join('\n')}
     default:
       throw new Error(\`Unknown ${def.name} version\`)
@@ -791,21 +795,18 @@ function genAdditiveReader(def: AdditiveDef) {
   const laterTiers = def.tiers.slice(1)
 
   const baseLines = Object.entries(baseTier.fields).map(([name, field]) => {
-    if (field.kind === 'reserved') return `  r.skip(${field.bytes})`
+    if (field.kind === 'reserved') return `  r_.skip(${field.bytes})`
     if (field.kind === 'fixed') {
       const val = formatValue(field.value)
-      return `  if (r.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
+      return `  if (r_.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
     }
-    return `  const ${local(name)} = ${genFieldReadExpr(field)}`
+    return `  const ${name} = ${genFieldReadExpr(field)}`
   })
 
   const nullInits = laterTiers.flatMap((tier) =>
     Object.entries(tier.fields)
       .filter(([, f]) => f.kind !== 'reserved' && f.kind !== 'fixed')
-      .map(
-        ([name, field]) =>
-          `  let ${local(name)}: ${fieldToTs(field)} | undefined`,
-      ),
+      .map(([name, field]) => `  let ${name}: ${fieldToTs(field)} | undefined`),
   )
 
   const nestedIfs = genAdditiveReaderTiers(laterTiers, '  ')
@@ -818,13 +819,11 @@ function genAdditiveReader(def: AdditiveDef) {
         .map(([name]) => name),
     ),
   ]
-  const returnFields = allReturnFields
-    .map((n) => `    ${returnField(n)}`)
-    .join('\n')
+  const returnFields = allReturnFields.map((n) => `    ${n},`).join('\n')
 
   return `\
-export function read${def.name}(r: Reader): ${def.name} {
-  const version = r.${typeToFn(def.versionType)}()
+export function read${def.name}(r_: Reader): ${def.name} {
+  const version = r_.${typeToFn(def.versionType)}()
 ${baseLines.join('\n')}
 ${nullInits.length ? nullInits.join('\n') + '\n' : ''}\
 ${nestedIfs}
@@ -838,12 +837,12 @@ function genAdditiveReaderTiers(tiers: AdditiveTier[], indent: string): string {
   if (tiers.length === 0) return ''
   const [tier, ...rest] = tiers
   const fieldLines = Object.entries(tier.fields).map(([name, field]) => {
-    if (field.kind === 'reserved') return `${indent}  r.skip(${field.bytes})`
+    if (field.kind === 'reserved') return `${indent}  r_.skip(${field.bytes})`
     if (field.kind === 'fixed') {
       const val = formatValue(field.value)
-      return `${indent}  if (r.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
+      return `${indent}  if (r_.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
     }
-    return `${indent}  ${local(name)} = ${genFieldReadExpr(field)}`
+    return `${indent}  ${name} = ${genFieldReadExpr(field)}`
   })
   const inner = genAdditiveReaderTiers(rest, indent + '  ')
   const body = [...fieldLines, ...(inner ? [inner] : [])].join('\n')
@@ -863,7 +862,9 @@ function genAdditiveWriter(def: AdditiveDef) {
       (s, f) => s + fieldSize(f),
       0,
     )
-    sizeLines.push(`  if (d.version >= ${tier.minVersion}) size += ${tierSize}`)
+    sizeLines.push(
+      `  if (d_.version >= ${tier.minVersion}) size += ${tierSize}`,
+    )
   }
 
   const baseWrites = Object.entries(baseTier.fields).map(
@@ -873,13 +874,13 @@ function genAdditiveWriter(def: AdditiveDef) {
   const nestedIfs = genAdditiveWriterTiers(laterTiers, '  ', def.name)
 
   return `\
-export function write${def.name}(d: ${def.name}): Uint8Array {
+export function write${def.name}(d_: ${def.name}): Uint8Array {
 ${sizeLines.join('\n')}
-  const w = new Writer(size)
-  w.${typeToFn(def.versionType)}(d.version)
+  const w_ = new Writer(size)
+  w_.${typeToFn(def.versionType)}(d_.version)
 ${baseWrites.join('\n')}
 ${nestedIfs}
-  return w.toBuffer()
+  return w_.toBuffer()
 }`
 }
 
@@ -890,37 +891,37 @@ function genAdditiveWriterTiers(
 ): string {
   if (tiers.length === 0) return ''
   const [tier, ...rest] = tiers
-  const varName = `d${tier.minVersion}`
-  const castLine = `${indent}  const ${varName} = d as ${defName}V${tier.minVersion}`
+  const varName = `d${tier.minVersion}_`
+  const castLine = `${indent}  const ${varName} = d_ as ${defName}V${tier.minVersion}`
   const fieldLines = Object.entries(tier.fields).map(
     ([name, field]) =>
       `${indent}  ${genFieldWriteExpr(field, name, false, varName)}`,
   )
   const inner = genAdditiveWriterTiers(rest, indent + '  ', defName)
   const body = [castLine, ...fieldLines, ...(inner ? [inner] : [])].join('\n')
-  return `${indent}if (d.version >= ${tier.minVersion}) {\n${body}\n${indent}}`
+  return `${indent}if (d_.version >= ${tier.minVersion}) {\n${body}\n${indent}}`
 }
 
 function genFieldWriteExpr(
   field: FieldDef,
   name: string,
   nonNull = false,
-  varName = 'd',
+  varName = 'd_',
 ): string {
   const ref = nonNull ? `${varName}.${name}!` : `${varName}.${name}`
-  if (field.kind === 'reserved') return `w.skip(${field.bytes})`
-  if (field.kind === 'bytes') return `w.buffer(${ref})`
+  if (field.kind === 'reserved') return `w_.skip(${field.bytes})`
+  if (field.kind === 'bytes') return `w_.buffer(${ref})`
   if (field.kind === 'fixed') {
-    return `w.${typeToFn(field.type)}(${formatValue(field.value)})`
+    return `w_.${typeToFn(field.type)}(${formatValue(field.value)})`
   }
   if (field.kind === 'flags') {
-    return `w.${typeToFn(field.type)}(write${field.name}(${ref}))`
+    return `w_.${typeToFn(field.type)}(write${field.name}(${ref}))`
   }
-  if (field.kind === 'struct') return `write${field.name}(w, ${ref})`
+  if (field.kind === 'struct') return `write${field.name}(w_, ${ref})`
   if (field.kind === 'array') {
     return genArrayWrite(field, ref, '')
   }
-  return `w.${typeToFn(field.type)}(${ref})`
+  return `w_.${typeToFn(field.type)}(${ref})`
 }
 
 // ---- Whole generation -------------------------------------------------------
@@ -934,46 +935,24 @@ function genWholeCode(def: WholeDef) {
   // Bytes are already in their written form
   const write =
     field.kind === 'bytes' ?
-      `  return d`
+      `  return d_`
     : `\
-  const w = new Writer(${computeWriterSize({ d: field }, 0)!.replace('d.d.', 'd.')})
-${genArrayWrite(field, 'd', '  ')}
-  return w.toBuffer()`
+  const w_ = new Writer(${computeWriterSize({ d: field }, 0)!.replace('d_.d.', 'd_.')})
+${genArrayWrite(field, 'd_', '  ')}
+  return w_.toBuffer()`
   return `\
 ${doc}export type ${def.name} = ${fieldToTs(field)}
 
-export function read${def.name}(r: Reader): ${def.name} {
+export function read${def.name}(r_: Reader): ${def.name} {
   return ${genFieldReadExpr(field)}
 }
 
-export function write${def.name}(d: ${def.name}): Uint8Array {
+export function write${def.name}(d_: ${def.name}): Uint8Array {
 ${write}
 }`
 }
 
 // ---- Helpers ----------------------------------------------------------------
-
-/**
- * Names generated code already uses for the reader, writer and data. A
- * field with one of these names is read into a local with a `_` suffix.
- */
-const RESERVED_NAMES = new Set(['r', 'w', 'd'])
-
-/** The local a field is read into. */
-function local(name: string): string {
-  return RESERVED_NAMES.has(name) ? `${name}_` : name
-}
-
-/** A count expression, with its fields and args renamed to their locals. */
-function localExpr(expr: string): string {
-  return expr.replace(/[A-Za-z_]\w*/g, local)
-}
-
-/** A field in the object a reader returns, from its local. */
-function returnField(name: string): string {
-  const l = local(name)
-  return l === name ? `${name},` : `${name}: ${l},`
-}
 
 function fieldToTs(field: FieldDef): string {
   if (field.kind === 'reserved') return 'never'
@@ -1045,12 +1024,14 @@ function computeWriterSize(
 
   for (const [name, field] of Object.entries(fields)) {
     if (field.kind === 'bytes' && typeof field.count !== 'number') {
-      arrayTerms.push(`d.${name}.length`)
+      arrayTerms.push(`d_.${name}.length`)
     }
     if (field.kind !== 'array') continue
     const es = elementSize(field.element)
     if (es === null) return null
-    arrayTerms.push(es === 1 ? `d.${name}.length` : `d.${name}.length * ${es}`)
+    arrayTerms.push(
+      es === 1 ? `d_.${name}.length` : `d_.${name}.length * ${es}`,
+    )
   }
 
   if (arrayTerms.length === 0) return String(fixedSize)

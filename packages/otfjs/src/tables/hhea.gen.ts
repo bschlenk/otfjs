@@ -31,21 +31,21 @@ export interface HheaTable {
   numberOfHMetrics: number
 }
 
-export function readHheaTable(r: Reader): HheaTable {
-  const version = r.u32()
-  const ascent = r.i16()
-  const descent = r.i16()
-  const lineGap = r.i16()
-  const advanceWidthMax = r.u16()
-  const minLeftSideBearing = r.i16()
-  const minRightSideBearing = r.i16()
-  const xMaxExtent = r.i16()
-  const caretSlopeRise = r.i16()
-  const caretSlopeRun = r.i16()
-  const caretOffset = r.i16()
-  r.skip(8)
-  const metricDataFormat = r.i16()
-  const numberOfHMetrics = r.u16()
+export function readHheaTable(r_: Reader): HheaTable {
+  const version = r_.u32()
+  const ascent = r_.i16()
+  const descent = r_.i16()
+  const lineGap = r_.i16()
+  const advanceWidthMax = r_.u16()
+  const minLeftSideBearing = r_.i16()
+  const minRightSideBearing = r_.i16()
+  const xMaxExtent = r_.i16()
+  const caretSlopeRise = r_.i16()
+  const caretSlopeRun = r_.i16()
+  const caretOffset = r_.i16()
+  r_.skip(8)
+  const metricDataFormat = r_.i16()
+  const numberOfHMetrics = r_.u16()
 
   return {
     version,
@@ -64,23 +64,23 @@ export function readHheaTable(r: Reader): HheaTable {
   }
 }
 
-export function writeHheaTable(d: HheaTable): Uint8Array {
-  const w = new Writer(36)
+export function writeHheaTable(d_: HheaTable): Uint8Array {
+  const w_ = new Writer(36)
 
-  w.u32(d.version)
-  w.i16(d.ascent)
-  w.i16(d.descent)
-  w.i16(d.lineGap)
-  w.u16(d.advanceWidthMax)
-  w.i16(d.minLeftSideBearing)
-  w.i16(d.minRightSideBearing)
-  w.i16(d.xMaxExtent)
-  w.i16(d.caretSlopeRise)
-  w.i16(d.caretSlopeRun)
-  w.i16(d.caretOffset)
-  w.skip(8)
-  w.i16(d.metricDataFormat)
-  w.u16(d.numberOfHMetrics)
+  w_.u32(d_.version)
+  w_.i16(d_.ascent)
+  w_.i16(d_.descent)
+  w_.i16(d_.lineGap)
+  w_.u16(d_.advanceWidthMax)
+  w_.i16(d_.minLeftSideBearing)
+  w_.i16(d_.minRightSideBearing)
+  w_.i16(d_.xMaxExtent)
+  w_.i16(d_.caretSlopeRise)
+  w_.i16(d_.caretSlopeRun)
+  w_.i16(d_.caretOffset)
+  w_.skip(8)
+  w_.i16(d_.metricDataFormat)
+  w_.u16(d_.numberOfHMetrics)
 
-  return w.toBuffer()
+  return w_.toBuffer()
 }

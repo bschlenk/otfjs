@@ -97,8 +97,8 @@ export class HeadFlags {
   }
 }
 
-export function readHeadFlags(r: Reader): HeadFlags {
-  return new HeadFlags(r.u16())
+export function readHeadFlags(r_: Reader): HeadFlags {
+  return new HeadFlags(r_.u16())
 }
 
 export class MacStyle {
@@ -178,8 +178,8 @@ export class MacStyle {
   }
 }
 
-export function readMacStyle(r: Reader): MacStyle {
-  return new MacStyle(r.u16())
+export function readMacStyle(r_: Reader): MacStyle {
+  return new MacStyle(r_.u16())
 }
 
 export interface HeadTable {
@@ -224,27 +224,27 @@ export interface HeadTableInit extends Omit<
   fontDirectionHint?: number
 }
 
-export function readHeadTable(r: Reader): HeadTable {
-  if (r.u16() !== 1) throw new Error('majorVersion: expected 1')
-  const minorVersion = r.u16()
-  const fontRevision = r.u32()
-  const checksumAdjustment = r.u32()
-  if (r.u32() !== 0x5f0f3cf5) {
+export function readHeadTable(r_: Reader): HeadTable {
+  if (r_.u16() !== 1) throw new Error('majorVersion: expected 1')
+  const minorVersion = r_.u16()
+  const fontRevision = r_.u32()
+  const checksumAdjustment = r_.u32()
+  if (r_.u32() !== 0x5f0f3cf5) {
     throw new Error('magicNumber: expected 0x5F0F3CF5')
   }
-  const flags = readHeadFlags(r)
-  const unitsPerEm = r.u16()
-  const created = r.date()
-  const modified = r.date()
-  const xMin = r.i16()
-  const yMin = r.i16()
-  const xMax = r.i16()
-  const yMax = r.i16()
-  const macStyle = readMacStyle(r)
-  const lowestRecPpem = r.u16()
-  const fontDirectionHint = r.i16()
-  const indexToLocFormat = r.i16()
-  if (r.i16() !== 0) throw new Error('glyphDataFormat: expected 0')
+  const flags = readHeadFlags(r_)
+  const unitsPerEm = r_.u16()
+  const created = r_.date()
+  const modified = r_.date()
+  const xMin = r_.i16()
+  const yMin = r_.i16()
+  const xMax = r_.i16()
+  const yMax = r_.i16()
+  const macStyle = readMacStyle(r_)
+  const lowestRecPpem = r_.u16()
+  const fontDirectionHint = r_.i16()
+  const indexToLocFormat = r_.i16()
+  if (r_.i16() !== 0) throw new Error('glyphDataFormat: expected 0')
 
   return {
     minorVersion,
@@ -265,27 +265,27 @@ export function readHeadTable(r: Reader): HeadTable {
   }
 }
 
-export function writeHeadTable(d: HeadTableInit): Uint8Array {
-  const w = new Writer(54)
+export function writeHeadTable(d_: HeadTableInit): Uint8Array {
+  const w_ = new Writer(54)
 
-  w.u16(1)
-  w.u16(d.minorVersion ?? 0)
-  w.u32(d.fontRevision)
-  w.u32(d.checksumAdjustment)
-  w.u32(0x5f0f3cf5)
-  w.u16(d.flags.value)
-  w.u16(d.unitsPerEm)
-  w.date(d.created)
-  w.date(d.modified)
-  w.i16(d.xMin)
-  w.i16(d.yMin)
-  w.i16(d.xMax)
-  w.i16(d.yMax)
-  w.u16(d.macStyle.value)
-  w.u16(d.lowestRecPpem)
-  w.i16(d.fontDirectionHint ?? 2)
-  w.i16(d.indexToLocFormat)
-  w.i16(0)
+  w_.u16(1)
+  w_.u16(d_.minorVersion ?? 0)
+  w_.u32(d_.fontRevision)
+  w_.u32(d_.checksumAdjustment)
+  w_.u32(0x5f0f3cf5)
+  w_.u16(d_.flags.value)
+  w_.u16(d_.unitsPerEm)
+  w_.date(d_.created)
+  w_.date(d_.modified)
+  w_.i16(d_.xMin)
+  w_.i16(d_.yMin)
+  w_.i16(d_.xMax)
+  w_.i16(d_.yMax)
+  w_.u16(d_.macStyle.value)
+  w_.u16(d_.lowestRecPpem)
+  w_.i16(d_.fontDirectionHint ?? 2)
+  w_.i16(d_.indexToLocFormat)
+  w_.i16(0)
 
-  return w.toBuffer()
+  return w_.toBuffer()
 }

@@ -8,12 +8,12 @@ export interface RawMetaTable {
   dataMaps: MetaDataMap[]
 }
 
-export function readRawMetaTable(r: Reader): RawMetaTable {
-  const version = r.u32()
-  const flags = r.u32()
-  r.skip(4)
-  const dataMapsCount = r.u32()
-  const dataMaps = r.array(dataMapsCount, readMetaDataMap)
+export function readRawMetaTable(r_: Reader): RawMetaTable {
+  const version = r_.u32()
+  const flags = r_.u32()
+  r_.skip(4)
+  const dataMapsCount = r_.u32()
+  const dataMaps = r_.array(dataMapsCount, readMetaDataMap)
 
   return {
     version,
@@ -22,18 +22,18 @@ export function readRawMetaTable(r: Reader): RawMetaTable {
   }
 }
 
-export function writeRawMetaTable(d: RawMetaTable): Uint8Array {
-  const w = new Writer()
-  w.table(() => {
-    w.u32(d.version)
-    w.u32(d.flags)
-    w.skip(4)
-    w.u32(d.dataMaps.length)
-    for (const item of d.dataMaps) {
-      writeMetaDataMap(w, item)
+export function writeRawMetaTable(d_: RawMetaTable): Uint8Array {
+  const w_ = new Writer()
+  w_.table(() => {
+    w_.u32(d_.version)
+    w_.u32(d_.flags)
+    w_.skip(4)
+    w_.u32(d_.dataMaps.length)
+    for (const item of d_.dataMaps) {
+      writeMetaDataMap(w_, item)
     }
   })
-  return w.toBuffer()
+  return w_.toBuffer()
 }
 
 export interface MetaDataMap {
@@ -41,11 +41,11 @@ export interface MetaDataMap {
   data: Uint8Array
 }
 
-export function readMetaDataMap(r: Reader): MetaDataMap {
-  const tag = r.tag()
-  const dataOffset = r.u32()
-  const dataLength = r.u32()
-  const data = r.subtable(dataOffset, dataLength).u8Array()
+export function readMetaDataMap(r_: Reader): MetaDataMap {
+  const tag = r_.tag()
+  const dataOffset = r_.u32()
+  const dataLength = r_.u32()
+  const data = r_.subtable(dataOffset, dataLength).u8Array()
 
   return {
     tag,
@@ -53,8 +53,8 @@ export function readMetaDataMap(r: Reader): MetaDataMap {
   }
 }
 
-export function writeMetaDataMap(w: Writer, d: MetaDataMap): void {
-  w.tag(d.tag)
-  w.offset32(() => w.buffer(d.data))
-  w.u32(d.data.length)
+export function writeMetaDataMap(w_: Writer, d_: MetaDataMap): void {
+  w_.tag(d_.tag)
+  w_.offset32(() => w_.buffer(d_.data))
+  w_.u32(d_.data.length)
 }

@@ -5,10 +5,10 @@ import { type Reader } from '@otfjs/buffer'
 /** Instructions, run whenever the point size or transformation changes */
 export type PrepTable = Uint8Array
 
-export function readPrepTable(r: Reader): PrepTable {
-  return r.u8Array()
+export function readPrepTable(r_: Reader): PrepTable {
+  return r_.u8Array()
 }
 
-export function writePrepTable(d: PrepTable): Uint8Array {
-  return d
+export function writePrepTable(d_: PrepTable): Uint8Array {
+  return d_
 }

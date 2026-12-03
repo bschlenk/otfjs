@@ -8,12 +8,14 @@ export interface HmtxTable {
 }
 
 export function readHmtxTable(
-  r: Reader,
+  r_: Reader,
   numberOfHMetrics: number,
   numGlyphs: number,
 ): HmtxTable {
-  const longHorMetrics = r.array(numberOfHMetrics, readLongHorMetric)
-  const leftSideBearings = r.array(numGlyphs - numberOfHMetrics, (r) => r.i16())
+  const longHorMetrics = r_.array(numberOfHMetrics, readLongHorMetric)
+  const leftSideBearings = r_.array(numGlyphs - numberOfHMetrics, (r_) =>
+    r_.i16(),
+  )
 
   return {
     longHorMetrics,
@@ -21,17 +23,17 @@ export function readHmtxTable(
   }
 }
 
-export function writeHmtxTable(d: HmtxTable): Uint8Array {
-  const w = new Writer(
-    d.longHorMetrics.length * 4 + d.leftSideBearings.length * 2,
+export function writeHmtxTable(d_: HmtxTable): Uint8Array {
+  const w_ = new Writer(
+    d_.longHorMetrics.length * 4 + d_.leftSideBearings.length * 2,
   )
 
-  for (const item of d.longHorMetrics) {
-    writeLongHorMetric(w, item)
+  for (const item of d_.longHorMetrics) {
+    writeLongHorMetric(w_, item)
   }
-  w.array('i16', d.leftSideBearings)
+  w_.array('i16', d_.leftSideBearings)
 
-  return w.toBuffer()
+  return w_.toBuffer()
 }
 
 export interface LongHorMetric {
@@ -41,9 +43,9 @@ export interface LongHorMetric {
   leftSideBearing: number
 }
 
-export function readLongHorMetric(r: Reader): LongHorMetric {
-  const advanceWidth = r.u16()
-  const leftSideBearing = r.i16()
+export function readLongHorMetric(r_: Reader): LongHorMetric {
+  const advanceWidth = r_.u16()
+  const leftSideBearing = r_.i16()
 
   return {
     advanceWidth,
@@ -51,7 +53,7 @@ export function readLongHorMetric(r: Reader): LongHorMetric {
   }
 }
 
-export function writeLongHorMetric(w: Writer, d: LongHorMetric): void {
-  w.u16(d.advanceWidth)
-  w.i16(d.leftSideBearing)
+export function writeLongHorMetric(w_: Writer, d_: LongHorMetric): void {
+  w_.u16(d_.advanceWidth)
+  w_.i16(d_.leftSideBearing)
 }

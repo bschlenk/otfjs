@@ -34,8 +34,8 @@ export class PaletteType {
   }
 }
 
-export function readPaletteType(r: Reader): PaletteType {
-  return new PaletteType(r.u32())
+export function readPaletteType(r_: Reader): PaletteType {
+  return new PaletteType(r_.u32())
 }
 
 export interface CpalTable0 {
@@ -63,16 +63,16 @@ export interface CpalTable1 {
 
 export type CpalTable = CpalTable0 | CpalTable1
 
-export function readCpalTable(r: Reader): CpalTable {
-  const version = r.u16()
+export function readCpalTable(r_: Reader): CpalTable {
+  const version = r_.u16()
   switch (version) {
     case 0x0000: {
-      const numPaletteEntries = r.u16()
-      const numPalettes = r.u16()
-      const numColorRecords = r.u16()
-      const colorRecordsOffset = r.u32()
-      const colorRecordIndices = r.array(numPalettes, (r) => r.u16())
-      const colorRecords = r
+      const numPaletteEntries = r_.u16()
+      const numPalettes = r_.u16()
+      const numColorRecords = r_.u16()
+      const colorRecordsOffset = r_.u32()
+      const colorRecordIndices = r_.array(numPalettes, (r_) => r_.u16())
+      const colorRecords = r_
         .subtable(colorRecordsOffset)
         .array(numColorRecords, readColorRecord)
       return {
@@ -83,30 +83,30 @@ export function readCpalTable(r: Reader): CpalTable {
       }
     }
     case 0x0001: {
-      const numPaletteEntries = r.u16()
-      const numPalettes = r.u16()
-      const numColorRecords = r.u16()
-      const colorRecordsOffset = r.u32()
-      const colorRecordIndices = r.array(numPalettes, (r) => r.u16())
-      const paletteTypesOffset = r.u32()
-      const paletteLabelsOffset = r.u32()
-      const paletteEntryLabelsOffset = r.u32()
-      const colorRecords = r
+      const numPaletteEntries = r_.u16()
+      const numPalettes = r_.u16()
+      const numColorRecords = r_.u16()
+      const colorRecordsOffset = r_.u32()
+      const colorRecordIndices = r_.array(numPalettes, (r_) => r_.u16())
+      const paletteTypesOffset = r_.u32()
+      const paletteLabelsOffset = r_.u32()
+      const paletteEntryLabelsOffset = r_.u32()
+      const colorRecords = r_
         .subtable(colorRecordsOffset)
         .array(numColorRecords, readColorRecord)
       const paletteTypes =
         paletteTypesOffset ?
-          r.subtable(paletteTypesOffset).array(numPalettes, readPaletteType)
+          r_.subtable(paletteTypesOffset).array(numPalettes, readPaletteType)
         : null
       const paletteLabels =
         paletteLabelsOffset ?
-          r.subtable(paletteLabelsOffset).array(numPalettes, (r) => r.u16())
+          r_.subtable(paletteLabelsOffset).array(numPalettes, (r_) => r_.u16())
         : null
       const paletteEntryLabels =
         paletteEntryLabelsOffset ?
-          r
+          r_
             .subtable(paletteEntryLabelsOffset)
-            .array(numPaletteEntries, (r) => r.u16())
+            .array(numPaletteEntries, (r_) => r_.u16())
         : null
       return {
         version,
@@ -125,65 +125,65 @@ export function readCpalTable(r: Reader): CpalTable {
   }
 }
 
-export function writeCpalTable(d: CpalTable): Uint8Array {
-  switch (d.version) {
+export function writeCpalTable(d_: CpalTable): Uint8Array {
+  switch (d_.version) {
     case 0x0000: {
-      const w = new Writer()
-      w.table(() => {
-        w.u16(d.version)
-        w.u16(d.numPaletteEntries)
-        w.u16(d.colorRecordIndices.length)
-        w.u16(d.colorRecords.length)
-        w.offset32(() => {
-          for (const item of d.colorRecords) {
-            writeColorRecord(w, item)
+      const w_ = new Writer()
+      w_.table(() => {
+        w_.u16(d_.version)
+        w_.u16(d_.numPaletteEntries)
+        w_.u16(d_.colorRecordIndices.length)
+        w_.u16(d_.colorRecords.length)
+        w_.offset32(() => {
+          for (const item of d_.colorRecords) {
+            writeColorRecord(w_, item)
           }
         })
-        w.array('u16', d.colorRecordIndices)
+        w_.array('u16', d_.colorRecordIndices)
       })
-      return w.toBuffer()
+      return w_.toBuffer()
     }
     case 0x0001: {
-      const w = new Writer()
-      w.table(() => {
-        w.u16(d.version)
-        w.u16(d.numPaletteEntries)
-        w.u16(d.colorRecordIndices.length)
-        w.u16(d.colorRecords.length)
-        w.offset32(() => {
-          for (const item of d.colorRecords) {
-            writeColorRecord(w, item)
+      const w_ = new Writer()
+      w_.table(() => {
+        w_.u16(d_.version)
+        w_.u16(d_.numPaletteEntries)
+        w_.u16(d_.colorRecordIndices.length)
+        w_.u16(d_.colorRecords.length)
+        w_.offset32(() => {
+          for (const item of d_.colorRecords) {
+            writeColorRecord(w_, item)
           }
         })
-        w.array('u16', d.colorRecordIndices)
-        if (d.paletteTypes === null) {
-          w.u32(0)
+        w_.array('u16', d_.colorRecordIndices)
+        if (d_.paletteTypes === null) {
+          w_.u32(0)
         } else {
-          const paletteTypes = d.paletteTypes
-          w.offset32(() => {
+          const paletteTypes = d_.paletteTypes
+          w_.offset32(() => {
             for (const item of paletteTypes) {
-              w.u32(item.value)
+              w_.u32(item.value)
             }
           })
         }
-        if (d.paletteLabels === null) {
-          w.u32(0)
+        if (d_.paletteLabels === null) {
+          w_.u32(0)
         } else {
-          const paletteLabels = d.paletteLabels
-          w.offset32(() => {
-            w.array('u16', paletteLabels)
+          const paletteLabels = d_.paletteLabels
+          w_.offset32(() => {
+            w_.array('u16', paletteLabels)
           })
         }
-        if (d.paletteEntryLabels === null) {
-          w.u32(0)
+        if (d_.paletteEntryLabels === null) {
+          w_.u32(0)
         } else {
-          const paletteEntryLabels = d.paletteEntryLabels
-          w.offset32(() => {
-            w.array('u16', paletteEntryLabels)
+          const paletteEntryLabels = d_.paletteEntryLabels
+          w_.offset32(() => {
+            w_.array('u16', paletteEntryLabels)
           })
         }
       })
-      return w.toBuffer()
+      return w_.toBuffer()
     }
     default:
       throw new Error(`Unknown CpalTable version`)
@@ -198,23 +198,23 @@ export interface ColorRecord {
   a: number
 }
 
-export function readColorRecord(r: Reader): ColorRecord {
-  const b = r.u8()
-  const g = r.u8()
-  const r_ = r.u8()
-  const a = r.u8()
+export function readColorRecord(r_: Reader): ColorRecord {
+  const b = r_.u8()
+  const g = r_.u8()
+  const r = r_.u8()
+  const a = r_.u8()
 
   return {
     b,
     g,
-    r: r_,
+    r,
     a,
   }
 }
 
-export function writeColorRecord(w: Writer, d: ColorRecord): void {
-  w.u8(d.b)
-  w.u8(d.g)
-  w.u8(d.r)
-  w.u8(d.a)
+export function writeColorRecord(w_: Writer, d_: ColorRecord): void {
+  w_.u8(d_.b)
+  w_.u8(d_.g)
+  w_.u8(d_.r)
+  w_.u8(d_.a)
 }

@@ -65,18 +65,18 @@ export interface PostTable03 {
 
 export type PostTable = PostTable01 | PostTable02 | PostTable03
 
-export function readPostTable(r: Reader): PostTable {
-  const version = r.u32()
+export function readPostTable(r_: Reader): PostTable {
+  const version = r_.u32()
   switch (version) {
     case 0x00010000: {
-      const italicAngle = r.i32()
-      const underlinePosition = r.i16()
-      const underlineThickness = r.i16()
-      const isFixedPitch = r.u32()
-      const minMemType42 = r.u32()
-      const maxMemType42 = r.u32()
-      const minMemType1 = r.u32()
-      const maxMemType1 = r.u32()
+      const italicAngle = r_.i32()
+      const underlinePosition = r_.i16()
+      const underlineThickness = r_.i16()
+      const isFixedPitch = r_.u32()
+      const minMemType42 = r_.u32()
+      const maxMemType42 = r_.u32()
+      const minMemType1 = r_.u32()
+      const maxMemType1 = r_.u32()
       return {
         version,
         italicAngle,
@@ -90,16 +90,16 @@ export function readPostTable(r: Reader): PostTable {
       }
     }
     case 0x00020000: {
-      const italicAngle = r.i32()
-      const underlinePosition = r.i16()
-      const underlineThickness = r.i16()
-      const isFixedPitch = r.u32()
-      const minMemType42 = r.u32()
-      const maxMemType42 = r.u32()
-      const minMemType1 = r.u32()
-      const maxMemType1 = r.u32()
-      const numGlyphs = r.u16()
-      const glyphNameIndexes = r.array(numGlyphs, (r) => r.u16())
+      const italicAngle = r_.i32()
+      const underlinePosition = r_.i16()
+      const underlineThickness = r_.i16()
+      const isFixedPitch = r_.u32()
+      const minMemType42 = r_.u32()
+      const maxMemType42 = r_.u32()
+      const minMemType1 = r_.u32()
+      const maxMemType1 = r_.u32()
+      const numGlyphs = r_.u16()
+      const glyphNameIndexes = r_.array(numGlyphs, (r_) => r_.u16())
       return {
         version,
         italicAngle,
@@ -114,14 +114,14 @@ export function readPostTable(r: Reader): PostTable {
       }
     }
     case 0x00030000: {
-      const italicAngle = r.i32()
-      const underlinePosition = r.i16()
-      const underlineThickness = r.i16()
-      const isFixedPitch = r.u32()
-      const minMemType42 = r.u32()
-      const maxMemType42 = r.u32()
-      const minMemType1 = r.u32()
-      const maxMemType1 = r.u32()
+      const italicAngle = r_.i32()
+      const underlinePosition = r_.i16()
+      const underlineThickness = r_.i16()
+      const isFixedPitch = r_.u32()
+      const minMemType42 = r_.u32()
+      const maxMemType42 = r_.u32()
+      const minMemType1 = r_.u32()
+      const maxMemType1 = r_.u32()
       return {
         version,
         italicAngle,
@@ -141,48 +141,48 @@ export function readPostTable(r: Reader): PostTable {
   }
 }
 
-export function writePostTable(d: PostTable): Uint8Array {
-  switch (d.version) {
+export function writePostTable(d_: PostTable): Uint8Array {
+  switch (d_.version) {
     case 0x00010000: {
-      const w = new Writer(32)
-      w.u32(d.version)
-      w.i32(d.italicAngle)
-      w.i16(d.underlinePosition)
-      w.i16(d.underlineThickness)
-      w.u32(d.isFixedPitch)
-      w.u32(d.minMemType42)
-      w.u32(d.maxMemType42)
-      w.u32(d.minMemType1)
-      w.u32(d.maxMemType1)
-      return w.toBuffer()
+      const w_ = new Writer(32)
+      w_.u32(d_.version)
+      w_.i32(d_.italicAngle)
+      w_.i16(d_.underlinePosition)
+      w_.i16(d_.underlineThickness)
+      w_.u32(d_.isFixedPitch)
+      w_.u32(d_.minMemType42)
+      w_.u32(d_.maxMemType42)
+      w_.u32(d_.minMemType1)
+      w_.u32(d_.maxMemType1)
+      return w_.toBuffer()
     }
     case 0x00020000: {
-      const w = new Writer(34 + d.glyphNameIndexes.length * 2)
-      w.u32(d.version)
-      w.i32(d.italicAngle)
-      w.i16(d.underlinePosition)
-      w.i16(d.underlineThickness)
-      w.u32(d.isFixedPitch)
-      w.u32(d.minMemType42)
-      w.u32(d.maxMemType42)
-      w.u32(d.minMemType1)
-      w.u32(d.maxMemType1)
-      w.u16(d.glyphNameIndexes.length)
-      w.array('u16', d.glyphNameIndexes)
-      return w.toBuffer()
+      const w_ = new Writer(34 + d_.glyphNameIndexes.length * 2)
+      w_.u32(d_.version)
+      w_.i32(d_.italicAngle)
+      w_.i16(d_.underlinePosition)
+      w_.i16(d_.underlineThickness)
+      w_.u32(d_.isFixedPitch)
+      w_.u32(d_.minMemType42)
+      w_.u32(d_.maxMemType42)
+      w_.u32(d_.minMemType1)
+      w_.u32(d_.maxMemType1)
+      w_.u16(d_.glyphNameIndexes.length)
+      w_.array('u16', d_.glyphNameIndexes)
+      return w_.toBuffer()
     }
     case 0x00030000: {
-      const w = new Writer(32)
-      w.u32(d.version)
-      w.i32(d.italicAngle)
-      w.i16(d.underlinePosition)
-      w.i16(d.underlineThickness)
-      w.u32(d.isFixedPitch)
-      w.u32(d.minMemType42)
-      w.u32(d.maxMemType42)
-      w.u32(d.minMemType1)
-      w.u32(d.maxMemType1)
-      return w.toBuffer()
+      const w_ = new Writer(32)
+      w_.u32(d_.version)
+      w_.i32(d_.italicAngle)
+      w_.i16(d_.underlinePosition)
+      w_.i16(d_.underlineThickness)
+      w_.u32(d_.isFixedPitch)
+      w_.u32(d_.minMemType42)
+      w_.u32(d_.maxMemType42)
+      w_.u32(d_.minMemType1)
+      w_.u32(d_.maxMemType1)
+      return w_.toBuffer()
     }
     default:
       throw new Error(`Unknown PostTable version`)
