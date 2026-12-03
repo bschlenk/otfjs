@@ -2,7 +2,7 @@
 
 import { s } from '@otfjs/buffer-gen/schema'
 
-export const PrepTable = s.alias(
+export const PrepTable = s.whole(
   'PrepTable',
   s.bytes(s.toEnd),
   'Instructions, run whenever the point size or transformation changes',

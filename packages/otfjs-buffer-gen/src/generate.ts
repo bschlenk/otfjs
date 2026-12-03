@@ -1,7 +1,6 @@
 import type {
   AdditiveDef,
   AdditiveTier,
-  AliasDef,
   ArrayDef,
   BytesDef,
   FieldDef,
@@ -11,6 +10,7 @@ import type {
   StructDef,
   VersionedDef,
   VersionedVariant,
+  WholeDef,
 } from './schema.js'
 
 /**
@@ -26,7 +26,7 @@ export function generate(
   const structDefs: StructDef[] = []
   const versionedDefs: VersionedDef[] = []
   const additiveDefs: AdditiveDef[] = []
-  const aliasDefs: AliasDef[] = []
+  const wholeDefs: WholeDef[] = []
   const seen = new Set<string>()
 
   for (const value of Object.values(module)) {
@@ -36,7 +36,7 @@ export function generate(
     else if (value.kind === 'struct') structDefs.push(value)
     else if (value.kind === 'versioned') versionedDefs.push(value)
     else if (value.kind === 'additive') additiveDefs.push(value)
-    else aliasDefs.push(value)
+    else wholeDefs.push(value)
   }
 
   // Also collect the flags and structs that fields use, whether or not the
@@ -65,7 +65,7 @@ export function generate(
   for (const def of additiveDefs) {
     for (const tier of def.tiers) visit(tier.fields)
   }
-  for (const def of aliasDefs) visit({ [def.name]: def.field })
+  for (const def of wholeDefs) visit({ [def.name]: def.field })
 
   const topLevelStructs = structDefs.filter((d) => !nestedNames.has(d.name))
 
@@ -74,7 +74,7 @@ export function generate(
     structDefs.length === 0 &&
     versionedDefs.length === 0 &&
     additiveDefs.length === 0 &&
-    aliasDefs.length === 0
+    wholeDefs.length === 0
   ) {
     return null
   }
@@ -93,8 +93,8 @@ export function generate(
     )
   }
 
-  for (const def of aliasDefs) {
-    blocks.push(genAliasCode(def))
+  for (const def of wholeDefs) {
+    blocks.push(genWholeCode(def))
   }
 
   for (const def of versionedDefs) {
@@ -138,7 +138,7 @@ function generatedHeader(sourceFile: string) {
 
 function isSchemaValue(
   v: unknown,
-): v is StructDef | FlagsDef | VersionedDef | AdditiveDef | AliasDef {
+): v is StructDef | FlagsDef | VersionedDef | AdditiveDef | WholeDef {
   return (
     typeof v === 'object' &&
     v !== null &&
@@ -148,7 +148,7 @@ function isSchemaValue(
       (v as { kind: unknown }).kind === 'flags' ||
       (v as { kind: unknown }).kind === 'versioned' ||
       (v as { kind: unknown }).kind === 'additive' ||
-      (v as { kind: unknown }).kind === 'alias')
+      (v as { kind: unknown }).kind === 'whole')
   )
 }
 
@@ -823,12 +823,12 @@ function genFieldWriteExpr(
   return `w.${typeToFn(field.type)}(${ref})`
 }
 
-// ---- Alias generation -------------------------------------------------------
+// ---- Whole generation -------------------------------------------------------
 
-function genAliasCode(def: AliasDef) {
+function genWholeCode(def: WholeDef) {
   const { field } = def
   if (field.kind === 'array' && typeof field.count === 'string') {
-    throw new Error(`${def.name}: an alias's array count must be s.toEnd`)
+    throw new Error(`${def.name}: a whole table's array count must be s.toEnd`)
   }
   const doc = def.doc ? `/** ${def.doc} */\n` : ''
   // Bytes are already in their written form

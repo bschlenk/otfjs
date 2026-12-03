@@ -2,7 +2,7 @@
 
 import { s } from '@otfjs/buffer-gen/schema'
 
-export const CvtTable = s.alias(
+export const CvtTable = s.whole(
   'CvtTable',
   s.array(s.toEnd, s.i16()),
   'Values referenced by instructions, in font units',

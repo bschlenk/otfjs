@@ -176,9 +176,9 @@ describe('generate', () => {
     `)
   })
 
-  it('generates aliases for tables that are a single array or byte block', () => {
-    const Values = s.alias('Values', s.array(s.toEnd, s.i16()), 'Some values')
-    const Program = s.alias('Program', s.bytes(s.toEnd))
+  it('generates tables that are a single array or byte block', () => {
+    const Values = s.whole('Values', s.array(s.toEnd, s.i16()), 'Some values')
+    const Program = s.whole('Program', s.bytes(s.toEnd))
 
     expect(gen({ Values, Program })).toMatchInlineSnapshot(`
       "// This file is auto-generated from schema.ts.
@@ -261,9 +261,9 @@ describe('generate', () => {
     ).toThrow('Inner: args are only supported in top-level structs')
   })
 
-  it('throws for an alias with a counted array', () => {
-    expect(() => gen({ A: s.alias('A', s.array('count', s.u16())) })).toThrow(
-      "A: an alias's array count must be s.toEnd",
+  it('throws for a whole table with a counted array', () => {
+    expect(() => gen({ A: s.whole('A', s.array('count', s.u16())) })).toThrow(
+      "A: a whole table's array count must be s.toEnd",
     )
   })
 })

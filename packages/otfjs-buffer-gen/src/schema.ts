@@ -103,8 +103,8 @@ export interface ArrayDef {
  * array of i16s, so the table is the array itself rather than a struct
  * with one field.
  */
-export interface AliasDef {
-  kind: 'alias'
+export interface WholeDef {
+  kind: 'whole'
   name: string
   field: ArrayDef | BytesDef
   doc?: string
@@ -199,8 +199,8 @@ export const s = {
     return { kind: 'array', count, element }
   },
 
-  alias(name: string, field: ArrayDef | BytesDef, doc?: string): AliasDef {
-    return { kind: 'alias', name, field, doc }
+  whole(name: string, field: ArrayDef | BytesDef, doc?: string): WholeDef {
+    return { kind: 'whole', name, field, doc }
   },
 
   versioned(
