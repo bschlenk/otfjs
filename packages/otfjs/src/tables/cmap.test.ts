@@ -117,9 +117,13 @@ describe('cmap', () => {
       expect(lookupCmapSubtable(format12, 0x1f602)).toBe(0)
     })
 
-    it('maps nothing through raw subtables', () => {
-      const raw = { format: 6 as const, data: new Uint8Array(10) }
-      expect(lookupCmapSubtable(raw, 0x41)).toBe(0)
+    it('maps nothing through formats it does not look up yet', () => {
+      const format2 = {
+        format: 2 as const,
+        language: 0,
+        data: new Uint8Array(),
+      }
+      expect(lookupCmapSubtable(format2, 0x41)).toBe(0)
     })
   })
 })

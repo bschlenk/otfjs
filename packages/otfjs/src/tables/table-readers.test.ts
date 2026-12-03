@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildFont } from '../font-builder.js'
 import { FontHandle } from '../font-handle.js'
 import {
+  type CmapSubtable,
   type CmapTable,
   CmapTableReader,
   CmapTableWriter,
@@ -164,40 +165,50 @@ describe('table readers', () => {
     expect(font.readTable(CmapTableReader)).toEqual(cmap)
   })
 
-  it('keeps cmap subtables in unparsed formats as raw bytes', () => {
-    // A format 6 (trimmed table) subtable mapping 'A' to glyph 1.
-    const format6 = bytes(12, (v) => {
-      v.setUint16(0, 6) // format
-      v.setUint16(2, 12) // length
-      v.setUint16(4, 0) // language
-      v.setUint16(6, 0x41) // firstCode
-      v.setUint16(8, 1) // entryCount
-      v.setUint16(10, 1) // glyphIdArray[0]
-    })
-    // A format 13 (many-to-one) subtable with no groups.
-    const format13 = bytes(16, (v) => {
-      v.setUint16(0, 13) // format
-      v.setUint32(4, 16) // length
-    })
+  it('round-trips cmap subtables in every format', () => {
+    const subtables: CmapSubtable[] = [
+      { format: 0, language: 0, glyphIdArray: new Array<number>(256).fill(3) },
+      { format: 2, language: 0, data: new Uint8Array([1, 2, 3]) },
+      { format: 6, language: 0, firstCode: 0x41, glyphIdArray: [1, 2] },
+      { format: 8, language: 0, data: new Uint8Array([4, 5]) },
+      { format: 10, language: 0, startCharCode: 0x10000, glyphIdArray: [7] },
+      {
+        format: 13,
+        language: 0,
+        groups: [{ startCharCode: 0x41, endCharCode: 0x5a, glyphId: 9 }],
+      },
+    ]
     const cmap: CmapTable = {
       version: 0,
-      encodingRecords: [
-        {
-          platformId: 1,
-          encodingId: 0,
-          subtable: { format: 6, data: format6 },
-        },
-        {
-          platformId: 0,
-          encodingId: 6,
-          subtable: { format: 13, data: format13 },
-        },
-      ],
+      encodingRecords: subtables.map((subtable, i) => ({
+        platformId: 0,
+        encodingId: i,
+        subtable,
+      })),
     }
 
     const data = CmapTableWriter.write(cmap)
     const font = new FontHandle(buildFont({ tables: { [CmapTag]: data } }))
     expect(font.readTable(CmapTableReader)).toEqual(cmap)
+  })
+
+  it('writes cmap subtables shared by several records once', () => {
+    const subtable: CmapSubtable = {
+      format: 6,
+      language: 0,
+      firstCode: 0x41,
+      glyphIdArray: [1],
+    }
+    const cmap: CmapTable = {
+      version: 0,
+      encodingRecords: [
+        { platformId: 0, encodingId: 3, subtable },
+        { platformId: 3, encodingId: 1, subtable: { ...subtable } },
+      ],
+    }
+
+    // The header, two records, and one 12-byte subtable
+    expect(CmapTableWriter.write(cmap).byteLength).toBe(4 + 2 * 8 + 12)
   })
 })
 
