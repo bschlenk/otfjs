@@ -384,6 +384,173 @@ describe('generate', () => {
     `)
   })
 
+  it('dispatches on a format, with lengths and computed fields', () => {
+    const Mapping = s.struct('Mapping', { code: s.u24(), glyph: s.u16() })
+    const Subtable = s.format('Subtable', s.u16(), {
+      1: s.struct('Subtable1', {
+        length: s.length(s.u16()),
+        doubled: s.computed(s.u16(), '$values.length * 2'),
+        values: s.array('doubled / 2', s.u16()),
+        rest: s.bytes('length - 6 - doubled'),
+      }),
+      2: s.struct('Subtable2', {
+        _reserved: s.reserved(2),
+        length: s.length(s.u32()),
+        mappings: s.offset32(s.array(s.leadingCount(s.u32()), Mapping), {
+          nullable: true,
+        }),
+      }),
+    })
+    const Table = s.struct('Table', {
+      subtable: s.offset32(Subtable),
+    })
+
+    expect(gen({ Table })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export interface Table {
+        subtable: Subtable
+      }
+
+      export function readTable(r_: Reader): Table {
+        const subtableOffset = r_.u32()
+        const subtable = readSubtable(r_.subtable(subtableOffset))
+
+        return {
+          subtable,
+        }
+      }
+
+      export function writeTable(d_: Table): Uint8Array {
+        const w_ = new Writer()
+        w_.table(() => {
+          w_.offset32(() => writeSubtable(w_, d_.subtable))
+        })
+        return w_.toBuffer()
+      }
+
+      export interface Subtable1 {
+        format: 1
+        values: number[]
+        rest: Uint8Array
+      }
+
+      export interface Subtable2 {
+        format: 2
+        mappings: Mapping[] | null
+      }
+
+      export type Subtable = Subtable1 | Subtable2
+
+      export function readSubtable(r_: Reader): Subtable {
+        const format = r_.u16()
+        switch (format) {
+          case 1: {
+            const length = r_.u16()
+            const doubled = r_.u16()
+            const values = r_.array(doubled / 2, (r_) => r_.u16())
+            const rest = r_.u8Array(length - 6 - doubled)
+            return {
+              format,
+              values,
+              rest,
+            }
+          }
+          case 2: {
+            r_.skip(2)
+            r_.skip(4)
+            const mappingsOffset = r_.u32()
+            const mappings = mappingsOffset ? ((r_: Reader) => r_.array(r_.u32(), readMapping))(r_.subtable(mappingsOffset)) : null
+            return {
+              format,
+              mappings,
+            }
+          }
+          default:
+            throw new Error(\`Unknown Subtable format: \${format}\`)
+        }
+      }
+
+      export function writeSubtable(w_: Writer, d_: Subtable): void {
+        switch (d_.format) {
+          case 1: {
+            const start_ = w_.offset
+            w_.u16(d_.format)
+            w_.skip(2)
+            w_.u16(d_.values.length * 2)
+            w_.array('u16', d_.values)
+            w_.buffer(d_.rest)
+            const length_ = w_.offset - start_
+            w_.at(start_ + 2, () => w_.u16(length_))
+            return
+          }
+          case 2: {
+            const start_ = w_.offset
+            w_.table(() => {
+              w_.u16(d_.format)
+              w_.skip(2)
+              w_.skip(4)
+              if (d_.mappings === null) {
+                w_.u32(0)
+              } else {
+                const mappings = d_.mappings
+                w_.offset32(() => {
+                  w_.u32(mappings.length)
+                  for (const item of mappings) {
+                    writeMapping(w_, item)
+                  }
+                })
+              }
+            })
+            const length_ = w_.offset - start_
+            w_.at(start_ + 4, () => w_.u32(length_))
+            return
+          }
+          default:
+            throw new Error(\`Unknown Subtable format\`)
+        }
+      }
+
+      export interface Mapping {
+        code: number
+        glyph: number
+      }
+
+      export function readMapping(r_: Reader): Mapping {
+        const code = r_.u24()
+        const glyph = r_.u16()
+
+        return {
+          code,
+          glyph,
+        }
+      }
+
+      export function writeMapping(w_: Writer, d_: Mapping): void {
+        w_.u24(d_.code)
+        w_.u16(d_.glyph)
+      }
+      "
+    `)
+  })
+
+  it('throws for lengths and computed fields it cannot write', () => {
+    expect(() =>
+      gen({
+        T: s.struct('T', {
+          values: s.array(s.leadingCount(s.u16()), s.u16()),
+          length: s.length(s.u16()),
+        }),
+      }),
+    ).toThrow('length: a length must follow fixed-size fields')
+
+    expect(() =>
+      gen({ T: s.struct('T', { n: s.computed(s.u16(), '$missing.length') }) }),
+    ).toThrow("T.n: field 'missing' not found")
+  })
+
   it('throws for offsets it cannot follow', () => {
     expect(() =>
       gen({ T: s.struct('T', { a: s.offset16(s.array(s.toEnd, s.u16())) }) }),

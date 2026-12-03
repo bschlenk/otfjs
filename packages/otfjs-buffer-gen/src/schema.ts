@@ -41,8 +41,35 @@ export interface ToEnd {
 
 export interface BytesDef {
   kind: 'bytes'
-  count: number | ToEnd
+  /** A fixed count, an expression like an array count, or `s.toEnd`. */
+  count: number | string | ToEnd
   doc?: string
+}
+
+/** An array count stored just before the array's elements. */
+export interface LeadingCount {
+  kind: 'leadingCount'
+  type: PrimitiveType
+}
+
+/**
+ * The length in bytes of the struct containing the field, including what
+ * its offsets point to. Readers can use it in counts; writers fill it in.
+ */
+export interface LengthDef {
+  kind: 'length'
+  type: 'u16' | 'u32'
+}
+
+/**
+ * A field writers compute from the data rather than store, like cmap
+ * format 4's `segCountX2`. `expr` is a JavaScript expression in which
+ * `$name` is the struct's field `name`. Readers can use it in counts.
+ */
+export interface ComputedDef {
+  kind: 'computed'
+  type: PrimitiveType
+  expr: string
 }
 
 /**
@@ -76,9 +103,15 @@ export interface VersionedVariant {
   struct: StructDef
 }
 
+/**
+ * Structs that share a leading field, `version` or `format`, whose value
+ * picks which struct follows.
+ */
 export interface VersionedDef {
   kind: 'versioned'
   name: string
+  /** The name of the leading field. */
+  field: 'version' | 'format'
   versionType: PrimitiveType
   variants: VersionedVariant[]
 }
@@ -93,13 +126,15 @@ export interface ArrayDef {
    * A count that is just the name of a field is left out of the struct's
    * interface, and writers write the array's length in its place. Fields an
    * expression refers to are kept, and written as given.
+   *
+   * `s.leadingCount(type)` reads the count just before the elements.
    */
-  count: string | ToEnd
+  count: string | ToEnd | LeadingCount
   element: PrimitiveDef | FlagsDef | StructDef
 }
 
 /** What an offset points to. */
-export type OffsetTarget = StructDef | ArrayDef | BytesDef
+export type OffsetTarget = StructDef | VersionedDef | ArrayDef | BytesDef
 
 /**
  * An offset to a struct, an array or a block of bytes. The struct's
@@ -163,6 +198,8 @@ export type FieldDef =
   | StructDef
   | ArrayDef
   | OffsetDef
+  | LengthDef
+  | ComputedDef
 
 function prim(type: PrimitiveType) {
   return (doc?: string): PrimitiveDef => ({ kind: 'primitive', type, doc })
@@ -185,7 +222,23 @@ export const s = {
   /** Use as a count to read to the end of the table. */
   toEnd: { kind: 'toEnd' } as ToEnd,
 
-  bytes(count: number | ToEnd, doc?: string): BytesDef {
+  /** An array count stored just before its elements. */
+  leadingCount(type: PrimitiveDef): LeadingCount {
+    return { kind: 'leadingCount', type: type.type }
+  },
+
+  length(type: PrimitiveDef): LengthDef {
+    if (type.type !== 'u16' && type.type !== 'u32') {
+      throw new Error(`s.length needs a u16 or u32, not ${type.type}`)
+    }
+    return { kind: 'length', type: type.type }
+  },
+
+  computed(type: PrimitiveDef, expr: string): ComputedDef {
+    return { kind: 'computed', type: type.type, expr }
+  },
+
+  bytes(count: number | string | ToEnd, doc?: string): BytesDef {
     return { kind: 'bytes', count, doc }
   },
 
@@ -226,7 +279,7 @@ export const s = {
   },
 
   array(
-    count: string | ToEnd,
+    count: string | ToEnd | LeadingCount,
     element: PrimitiveDef | FlagsDef | StructDef,
   ): ArrayDef {
     return { kind: 'array', count, element }
@@ -249,15 +302,16 @@ export const s = {
     type: PrimitiveDef,
     variants: Record<number, StructDef>,
   ): VersionedDef {
-    return {
-      kind: 'versioned',
-      name,
-      versionType: type.type,
-      variants: Object.entries(variants).map(([k, struct]) => ({
-        version: Number(k),
-        struct,
-      })),
-    }
+    return versioned('version', name, type, variants)
+  },
+
+  /** Like `versioned`, dispatching on a leading `format` field. */
+  format(
+    name: string,
+    type: PrimitiveDef,
+    variants: Record<number, StructDef>,
+  ): VersionedDef {
+    return versioned('format', name, type, variants)
   },
 
   additive(
@@ -285,4 +339,22 @@ function offset(
   { nullable = false, length, doc }: OffsetOptions = {},
 ): OffsetDef {
   return { kind: 'offset', type, target, nullable, length, doc }
+}
+
+function versioned(
+  field: VersionedDef['field'],
+  name: string,
+  type: PrimitiveDef,
+  variants: Record<number, StructDef>,
+): VersionedDef {
+  return {
+    kind: 'versioned',
+    name,
+    field,
+    versionType: type.type,
+    variants: Object.entries(variants).map(([k, struct]) => ({
+      version: Number(k),
+      struct,
+    })),
+  }
 }

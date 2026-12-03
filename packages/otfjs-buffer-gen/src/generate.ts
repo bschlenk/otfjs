@@ -40,11 +40,11 @@ export function generate(
     else wholeDefs.push(value)
   }
 
-  // Also collect the flags and structs that fields use, whether or not the
-  // module exports them. Structs used by other structs are written into
-  // their parent's writer, so they're generated differently, and after the
-  // structs that use them.
-  const nestedStructs: StructDef[] = []
+  // Also collect the flags, structs and versioned structs that fields use,
+  // whether or not the module exports them. Those used by other structs are
+  // written into their parent's writer, so they're generated differently,
+  // and after the structs that use them.
+  const nested: (StructDef | VersionedDef)[] = []
   const nestedNames = new Set<string>()
   const visit = (fields: Record<string, FieldDef>) => {
     for (const field of Object.values(fields)) {
@@ -54,8 +54,12 @@ export function generate(
         flagsDefs.push(type)
       } else if (type.kind === 'struct' && !nestedNames.has(type.name)) {
         nestedNames.add(type.name)
-        nestedStructs.push(type)
+        nested.push(type)
         visit(type.fields)
+      } else if (type.kind === 'versioned' && !nestedNames.has(type.name)) {
+        nestedNames.add(type.name)
+        nested.push(type)
+        for (const variant of type.variants) visit(variant.struct.fields)
       }
     }
   }
@@ -69,6 +73,9 @@ export function generate(
   for (const def of wholeDefs) visit({ [def.name]: def.field })
 
   const topLevelStructs = structDefs.filter((d) => !nestedNames.has(d.name))
+  const topLevelVersioned = versionedDefs.filter(
+    (d) => !nestedNames.has(d.name),
+  )
 
   if (
     flagsDefs.length === 0 &&
@@ -98,20 +105,24 @@ export function generate(
     blocks.push(genWholeCode(def))
   }
 
-  for (const def of versionedDefs) {
-    blocks.push(genVersionedCode(def))
+  for (const def of topLevelVersioned) {
+    blocks.push(genVersionedCode(def, false))
   }
 
   for (const def of additiveDefs) {
     blocks.push(genAdditiveCode(def))
   }
 
-  for (const def of nestedStructs) {
-    blocks.push(
-      genStructInterface(def),
-      genStructReader(def),
-      genNestedStructWriter(def),
-    )
+  for (const def of nested) {
+    if (def.kind === 'versioned') {
+      blocks.push(genVersionedCode(def, true))
+    } else {
+      blocks.push(
+        genStructInterface(def),
+        genStructReader(def),
+        genNestedStructWriter(def),
+      )
+    }
   }
 
   const body = blocks.join('\n\n')
@@ -240,6 +251,9 @@ function getDerivedFields(fields: Record<string, FieldDef>) {
     if (field.kind === 'array' && typeof field.count === 'string') {
       add(field.count, `d_.${name}`)
     }
+    if (field.kind === 'computed') {
+      derived.set(name, field.expr.replace(/\$(\w+)/g, 'd_.$1'))
+    }
     if (field.kind !== 'offset') continue
     if (field.length) add(field.length, `d_.${name}`)
     const { target } = field
@@ -272,7 +286,7 @@ function validateCounts(
         `${where}: count field '${id}' must come before the array`,
       )
     }
-    if (fields[id].kind !== 'primitive') {
+    if (!COUNT_KINDS.has(fields[id].kind)) {
       throw new Error(`${where}: count field '${id}' must be a primitive`)
     }
   }
@@ -290,15 +304,25 @@ function validateCounts(
     if (field.kind === 'array' && typeof field.count === 'string') {
       checkCount(where, field.count, fieldName)
     }
+    if (field.kind === 'bytes' && typeof field.count === 'string') {
+      checkCount(where, field.count, fieldName)
+    }
+    if (field.kind === 'computed') {
+      for (const [, id] of field.expr.matchAll(/\$(\w+)/g)) {
+        if (!Object.hasOwn(fields, id)) {
+          throw new Error(`${where}: field '${id}' not found`)
+        }
+      }
+    }
     if (field.kind !== 'offset') continue
     // Offsets are followed after the whole struct is read, so their counts
     // and lengths can come from fields anywhere in it.
     const { target } = field
     if (target.kind === 'array') {
-      if (typeof target.count !== 'string') {
+      if (isToEnd(target.count)) {
         throw new Error(`${where}: an offset's array needs a count`)
       }
-      checkCount(where, target.count)
+      if (typeof target.count === 'string') checkCount(where, target.count)
     }
     if (field.length !== undefined) {
       if (target.kind !== 'bytes') {
@@ -307,6 +331,35 @@ function validateCounts(
       checkField(where, field.length)
     }
   }
+}
+
+/** Field kinds that counts and lengths can refer to. */
+const COUNT_KINDS = new Set<FieldDef['kind']>([
+  'primitive',
+  'length',
+  'computed',
+])
+
+function isToEnd(count: ArrayDef['count']) {
+  return typeof count !== 'string' && count.kind === 'toEnd'
+}
+
+/** Fields that counts and lengths refer to, which readers must keep. */
+function getReferencedFields(fields: Record<string, FieldDef>) {
+  const counts: string[] = []
+  for (const field of Object.values(fields)) {
+    const target = field.kind === 'offset' ? field.target : field
+    if (
+      (target.kind === 'array' || target.kind === 'bytes') &&
+      typeof target.count === 'string'
+    ) {
+      counts.push(target.count)
+    }
+    if (field.kind === 'offset' && field.length) counts.push(field.length)
+  }
+  return new Set(
+    counts.flatMap((c) => [...c.matchAll(/[A-Za-z_]\w*/g)].map(([id]) => id)),
+  )
 }
 
 function genStructInterface(def: StructDef) {
@@ -380,8 +433,16 @@ function genInterfaceFields(fields: Record<string, FieldDef>) {
 
 /** Reads each field into a local named after it. */
 function genReadLines(fields: Record<string, FieldDef>, indent: string) {
+  const referenced = getReferencedFields(fields)
   const lines = Object.entries(fields).map(([name, field]) => {
     if (field.kind === 'reserved') return `${indent}r_.skip(${field.bytes})`
+    // Lengths and computed fields are only kept to read counts with
+    if (
+      (field.kind === 'length' || field.kind === 'computed') &&
+      !referenced.has(name)
+    ) {
+      return `${indent}r_.skip(${primitiveSize(field.type)})`
+    }
     if (field.kind === 'fixed') {
       const val = formatValue(field.value)
       return `${indent}if (r_.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
@@ -407,11 +468,14 @@ function genReadLines(fields: Record<string, FieldDef>, indent: string) {
 
 function genOffsetTargetRead(field: OffsetDef, offset: string) {
   const { target } = field
-  if (target.kind === 'struct') {
+  if (target.kind === 'struct' || target.kind === 'versioned') {
     return `read${target.name}(r_.subtable(${offset}))`
   }
   if (target.kind === 'array') {
-    return `r_.subtable(${offset}).array(${target.count as string}, ${genArrayElementReader(target)})`
+    if (typeof target.count === 'string') {
+      return `r_.subtable(${offset}).array(${target.count}, ${genArrayElementReader(target)})`
+    }
+    return `((r_: Reader) => ${genArrayReadExpr(target)})(r_.subtable(${offset}))`
   }
   if (field.length !== undefined) {
     return `r_.subtable(${offset}, ${field.length}).u8Array()`
@@ -434,7 +498,10 @@ function keptFields(fields: Record<string, FieldDef>) {
   const derived = getDerivedFields(fields)
   return Object.entries(fields).filter(
     ([name, field]) =>
-      field.kind !== 'reserved' && field.kind !== 'fixed' && !derived.has(name),
+      field.kind !== 'reserved' &&
+      field.kind !== 'fixed' &&
+      field.kind !== 'length' &&
+      !derived.has(name),
   )
 }
 
@@ -452,6 +519,8 @@ function genArrayReadExpr(field: ArrayDef): string {
   let n: string
   if (typeof count === 'string') {
     n = count
+  } else if (count.kind === 'leadingCount') {
+    n = `r_.${typeToFn(count.type)}()`
   } else {
     const size = elementSize(element)
     if (size === null) {
@@ -466,12 +535,12 @@ function genArrayReadExpr(field: ArrayDef): string {
 
 function genBytesReadExpr(field: BytesDef): string {
   const { count } = field
-  return typeof count === 'number' ? `r_.u8Array(${count})` : `r_.u8Array()`
+  return typeof count === 'object' ? `r_.u8Array()` : `r_.u8Array(${count})`
 }
 
 /** The number of elements of `size` bytes left in the reader. */
 function countToEnd(size: number): string {
-  if (size === 1) return 'r.remaining'
+  if (size === 1) return 'r_.remaining'
   return `Math.floor(r_.remaining / ${size})`
 }
 
@@ -487,10 +556,8 @@ function genArrayElementReader(field: ArrayDef): string {
 function genStructWriter(def: StructDef) {
   const input = hasDefaults(def.fields) ? `${def.name}Init` : def.name
   const fields = def.fields
-  const lines = genInTable(fields, '  ', (indent) =>
-    genWriteLines(fields, indent),
-  )
-  const gap = hasOffsets(fields) ? '' : '\n'
+  const lines = genStructWrite(fields, '  ', true)
+  const gap = hasOffsets(fields) || hasLength(fields) ? '' : '\n'
   return `\
 export function write${def.name}(d_: ${input}): Uint8Array {
   const w_ = ${genWriterInit(fields, 0)}
@@ -499,27 +566,76 @@ ${gap}  return w_.toBuffer()
 }`
 }
 
+/**
+ * The lines that write a struct's fields, after `lead` if given, like a
+ * version. A table's fields are wrapped in `w_.table`, so its offsets are
+ * relative to its start. Structs with a length are tables too, so their
+ * length can include their offsets' targets, and it's filled in last.
+ */
+function genStructWrite(
+  fields: Record<string, FieldDef>,
+  indent: string,
+  isTable: boolean,
+  lead?: string,
+): string[] {
+  const length = Object.entries(fields).find(([, f]) => f.kind === 'length')
+  const genLines = (indent: string) => [
+    ...(lead ? [`${indent}${lead}`] : []),
+    ...genWriteLines(fields, indent),
+  ]
+
+  const lines =
+    (isTable || length) && hasOffsets(fields) ?
+      [`${indent}w_.table(() => {`, ...genLines(indent + '  '), `${indent}})`]
+    : genLines(indent)
+  if (!length) return lines
+
+  const [name, field] = length as [string, { type: 'u16' | 'u32' }]
+  const at = lengthPosition(fields, name, lead ? primitiveSize(LEAD_TYPE) : 0)
+  return [
+    `${indent}const start_ = w_.offset`,
+    ...lines,
+    `${indent}const length_ = w_.offset - start_`,
+    `${indent}w_.at(start_ + ${at}, () => w_.${field.type}(length_))`,
+  ]
+}
+
+/**
+ * Leading version and format fields are all u16s so far. Used to place
+ * the length field of a versioned struct.
+ */
+const LEAD_TYPE: PrimitiveType = 'u16'
+
+function hasLength(fields: Record<string, FieldDef>) {
+  return Object.values(fields).some((f) => f.kind === 'length')
+}
+
+/** Where the length field is, which must follow only fixed-size fields. */
+function lengthPosition(
+  fields: Record<string, FieldDef>,
+  name: string,
+  leadSize: number,
+) {
+  let at = leadSize
+  for (const [fieldName, field] of Object.entries(fields)) {
+    if (fieldName === name) return at
+    const size = fieldSize(field)
+    if (
+      field.kind === 'array' ||
+      field.kind === 'struct' ||
+      (field.kind === 'bytes' && typeof field.count !== 'number')
+    ) {
+      throw new Error(`${name}: a length must follow fixed-size fields`)
+    }
+    at += size
+  }
+  throw new Error(`${name}: not found`)
+}
+
 function genWriterInit(fields: Record<string, FieldDef>, baseSize: number) {
   // The size of offset targets isn't known up front
   const size = hasOffsets(fields) ? null : computeWriterSize(fields, baseSize)
   return size === null ? `new Writer()` : `new Writer(${size})`
-}
-
-/**
- * Wraps a top-level struct's lines in `w_.table` if it has offsets, so they
- * are relative to its start and their targets are written after it.
- */
-function genInTable(
-  fields: Record<string, FieldDef>,
-  indent: string,
-  genLines: (indent: string) => string[],
-) {
-  if (!hasOffsets(fields)) return genLines(indent)
-  return [
-    `${indent}w_.table(() => {`,
-    ...genLines(indent + '  '),
-    `${indent}})`,
-  ]
 }
 
 /**
@@ -549,7 +665,7 @@ function genNestedStructWriter(def: StructDef) {
   assertNoDefaults(def.name, def.fields)
   return `\
 export function write${def.name}(w_: Writer, d_: ${def.name}): void {
-${genWriteLines(def.fields, '  ').join('\n')}
+${genStructWrite(def.fields, '  ', false).join('\n')}
 }`
 }
 
@@ -572,9 +688,16 @@ function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
       return `${indent}write${field.name}(w_, d_.${name})`
     }
     if (field.kind === 'offset') return genOffsetWrite(field, name, indent)
+    // Filled in once the struct is written
+    if (field.kind === 'length') {
+      return `${indent}w_.skip(${primitiveSize(field.type)})`
+    }
     const value = derived.get(name)
     if (value !== undefined) {
       return `${indent}w_.${typeToFn(field.type)}(${value})`
+    }
+    if (field.kind === 'computed') {
+      throw new Error(`${name}: unreachable, computed fields are derived`)
     }
     if (field.default !== undefined) {
       return `${indent}w_.${typeToFn(field.type)}(d_.${name} ?? ${formatValue(field.default)})`
@@ -602,7 +725,7 @@ ${indent}}`
 function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
   const { target } = field
   let write: string
-  if (target.kind === 'struct') {
+  if (target.kind === 'struct' || target.kind === 'versioned') {
     write = `write${target.name}(w_, ${ref})`
   } else if (target.kind === 'bytes') {
     write = `w_.buffer(${ref})`
@@ -617,7 +740,15 @@ function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
  * others are written one at a time.
  */
 function genArrayWrite(field: ArrayDef, ref: string, indent: string): string {
-  const { element } = field
+  const { count, element } = field
+  if (typeof count !== 'string' && count.kind === 'leadingCount') {
+    const write = genArrayWrite(
+      { ...field, count: { kind: 'toEnd' } },
+      ref,
+      indent,
+    )
+    return `${indent}w_.${typeToFn(count.type)}(${ref}.length)\n${write}`
+  }
   if (element.kind === 'primitive' && WRITER_ARRAY_TYPES.has(element.type)) {
     return `${indent}w_.array('${element.type}', ${ref})`
   }
@@ -647,72 +778,105 @@ function genArrayElementWriter(field: ArrayDef): string {
 
 // ---- Versioned generation ---------------------------------------------------
 
-function genVersionedCode(def: VersionedDef) {
+function genVersionedCode(def: VersionedDef, isNested: boolean) {
   for (const v of def.variants) {
     assertNoDefaults(v.struct.name, v.struct.fields)
     validateCounts(v.struct.name, v.struct.fields)
   }
-  const interfaces = def.variants.map((v) =>
-    genVariantInterface(v, def.versionType),
-  )
+  const interfaces = def.variants.map((v) => genVariantInterface(def, v))
   const unionType = `export type ${def.name} = ${def.variants.map((v) => v.struct.name).join(' | ')}`
   const reader = genVersionedReader(def)
-  const writer = genVersionedWriter(def)
+  const writer =
+    isNested ? genNestedVersionedWriter(def) : genVersionedWriter(def)
   return [...interfaces, unionType, reader, writer].join('\n\n')
 }
 
-function genVariantInterface(
-  variant: VersionedVariant,
-  versionType: PrimitiveType,
-) {
-  const versionHex = formatVersionHex(variant.version, versionType)
+function genVariantInterface(def: VersionedDef, variant: VersionedVariant) {
   const fields = genInterfaceFields(variant.struct.fields)
-  return `export interface ${variant.struct.name} {\n  version: ${versionHex}\n${fields}\n}`
+  return `export interface ${variant.struct.name} {\n  ${def.field}: ${formatLead(def, variant.version)}\n${fields}\n}`
 }
 
 function genVersionedReader(def: VersionedDef) {
+  const lead = def.field
   const cases = def.variants.map((v) => {
-    const versionHex = formatVersionHex(v.version, def.versionType)
     const lines = genReadLines(v.struct.fields, '      ')
     const returnFields = genReturnFields(v.struct.fields, '        ')
-    return `    case ${versionHex}: {\n${lines.join('\n')}\n      return {\n        version,\n${returnFields}\n      }\n    }`
+    return `    case ${formatLead(def, v.version)}: {\n${lines.join('\n')}\n      return {\n        ${lead},\n${returnFields}\n      }\n    }`
   })
 
   return `\
 export function read${def.name}(r_: Reader): ${def.name} {
-  const version = r_.${typeToFn(def.versionType)}()
-  switch (version) {
+  const ${lead} = r_.${typeToFn(def.versionType)}()
+  switch (${lead}) {
 ${cases.join('\n')}
     default:
-      throw new Error(\`Unknown ${def.name} version: 0x\${version.toString(16).toUpperCase()}\`)
+      throw new Error(\`Unknown ${def.name} ${lead}: ${lead === 'format' ? `\${${lead}}` : `0x\${${lead}.toString(16).toUpperCase()}`}\`)
   }
 }`
 }
 
 function genVersionedWriter(def: VersionedDef) {
+  assertLeadType(def)
   const cases = def.variants.map((v) => {
-    const versionHex = formatVersionHex(v.version, def.versionType)
     const fields = v.struct.fields
     const writerInit = genWriterInit(fields, primitiveSize(def.versionType))
     const lines = [
       `      const w_ = ${writerInit}`,
-      ...genInTable(fields, '      ', (indent) => [
-        `${indent}w_.${typeToFn(def.versionType)}(d_.version)`,
-        ...genWriteLines(fields, indent),
-      ]),
+      ...genStructWrite(fields, '      ', true, genLeadWrite(def)),
       `      return w_.toBuffer()`,
     ]
-    return `    case ${versionHex}: {\n${lines.join('\n')}\n    }`
+    return `    case ${formatLead(def, v.version)}: {\n${lines.join('\n')}\n    }`
   })
 
   return `\
 export function write${def.name}(d_: ${def.name}): Uint8Array {
-  switch (d_.version) {
+  switch (d_.${def.field}) {
 ${cases.join('\n')}
     default:
-      throw new Error(\`Unknown ${def.name} version\`)
+      throw new Error(\`Unknown ${def.name} ${def.field}\`)
   }
 }`
+}
+
+/** Versioned structs inside other structs write into their parent's writer. */
+function genNestedVersionedWriter(def: VersionedDef) {
+  assertLeadType(def)
+  const cases = def.variants.map((v) => {
+    const lines = genStructWrite(
+      v.struct.fields,
+      '      ',
+      false,
+      genLeadWrite(def),
+    )
+    return `    case ${formatLead(def, v.version)}: {\n${lines.join('\n')}\n      return\n    }`
+  })
+
+  return `\
+export function write${def.name}(w_: Writer, d_: ${def.name}): void {
+  switch (d_.${def.field}) {
+${cases.join('\n')}
+    default:
+      throw new Error(\`Unknown ${def.name} ${def.field}\`)
+  }
+}`
+}
+
+function genLeadWrite(def: VersionedDef) {
+  return `w_.${typeToFn(def.versionType)}(d_.${def.field})`
+}
+
+function assertLeadType(def: VersionedDef) {
+  if (def.variants.some((v) => hasLength(v.struct.fields))) {
+    if (def.versionType !== LEAD_TYPE) {
+      throw new Error(`${def.name}: lengths need a ${LEAD_TYPE} ${def.field}`)
+    }
+  }
+}
+
+/** A version as hex, like `0x00010000`, and a format as a plain number. */
+function formatLead(def: VersionedDef, value: number) {
+  if (def.field === 'format') return String(value)
+  return formatVersionHex(value, def.versionType)
 }
 
 function formatVersionHex(value: number, type: PrimitiveType): string {
@@ -954,11 +1118,12 @@ ${write}
 
 // ---- Helpers ----------------------------------------------------------------
 
-function fieldToTs(field: FieldDef): string {
+function fieldToTs(field: FieldDef | VersionedDef): string {
   if (field.kind === 'reserved') return 'never'
   if (field.kind === 'bytes') return 'Uint8Array'
   if (field.kind === 'flags') return field.name
   if (field.kind === 'struct') return field.name
+  if (field.kind === 'versioned') return field.name
   if (field.kind === 'array') return `${fieldToTs(field.element)}[]`
   if (field.kind === 'offset') {
     return fieldToTs(field.target) + (field.nullable ? ' | null' : '')
@@ -966,8 +1131,8 @@ function fieldToTs(field: FieldDef): string {
   return primitiveToTs(field.type)
 }
 
-/** The flags or struct type a field holds, through arrays and offsets. */
-function innerType(field: FieldDef): FieldDef {
+/** The type a field holds, through arrays and offsets. */
+function innerType(field: FieldDef | VersionedDef): FieldDef | VersionedDef {
   if (field.kind === 'offset') return innerType(field.target)
   if (field.kind === 'array') return field.element
   return field
