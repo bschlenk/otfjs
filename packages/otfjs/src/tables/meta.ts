@@ -1,11 +1,18 @@
 // https://learn.microsoft.com/en-us/typography/opentype/spec/meta
 
-import { Reader, Writer } from '@otfjs/buffer'
+import type { Reader } from '@otfjs/buffer'
 
 import type { TableReader } from '../table-reader.js'
 import type { TableWriter } from '../table-writer.js'
 import { utf8Decoder, utf8Encoder } from '../utils/text.js'
 import { sortBy } from '../utils/utils.js'
+import {
+  type MetaDataMap,
+  readRawMetaTable,
+  writeRawMetaTable,
+} from './meta.gen.js'
+
+export type { MetaDataMap } from './meta.gen.js'
 
 export interface MetaTable {
   version: number
@@ -24,33 +31,20 @@ export interface MetaTable {
   other: MetaDataMap[]
 }
 
-export interface MetaDataMap {
-  tag: string
-  data: Uint8Array
-}
-
 export function readMetaTable(view: Reader): MetaTable {
-  const version = view.u32()
-  const flags = view.u32()
-  view.skip(4) // reserved
-  const dataMapsCount = view.u32()
+  const { version, flags, dataMaps } = readRawMetaTable(view)
 
   let designLanguages: string[] | null = null
   let supportedLanguages: string[] | null = null
   const other: MetaDataMap[] = []
 
-  for (let i = 0; i < dataMapsCount; ++i) {
-    const tag = view.tag()
-    const dataOffset = view.u32()
-    const dataLength = view.u32()
-    const data = view.subtable(dataOffset, dataLength).data
-
-    if (tag === 'dlng') {
-      designLanguages = parseLanguages(data)
-    } else if (tag === 'slng') {
-      supportedLanguages = parseLanguages(data)
+  for (const dataMap of dataMaps) {
+    if (dataMap.tag === 'dlng') {
+      designLanguages = parseLanguages(dataMap.data)
+    } else if (dataMap.tag === 'slng') {
+      supportedLanguages = parseLanguages(dataMap.data)
     } else {
-      other.push({ tag, data })
+      other.push(dataMap)
     }
   }
 
@@ -70,25 +64,11 @@ export function writeMetaTable(table: MetaTable): Uint8Array {
   }
   sortBy(dataMaps, 'tag')
 
-  const headerSize = 16 + dataMaps.length * 12
-  const w = new Writer(headerSize)
-
-  w.u32(table.version)
-  w.u32(table.flags)
-  w.u32(0) // reserved
-  w.u32(dataMaps.length)
-
-  let offset = headerSize
-  for (const { tag, data } of dataMaps) {
-    w.tag(tag)
-    w.u32(offset)
-    w.u32(data.byteLength)
-    offset += data.byteLength
-  }
-
-  for (const { data } of dataMaps) w.buffer(data)
-
-  return w.toBuffer()
+  return writeRawMetaTable({
+    version: table.version,
+    flags: table.flags,
+    dataMaps,
+  })
 }
 
 export const MetaTag = 'meta'
