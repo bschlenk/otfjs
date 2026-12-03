@@ -47,6 +47,11 @@ export class Reader {
     return this.offset >= this.length
   }
 
+  /** The number of bytes left to read, from `offset` to the end of the range. */
+  get remaining(): number {
+    return this.length - this.offset
+  }
+
   public u8(): number {
     return this.view.getUint8(this.advance(1))
   }
@@ -155,7 +160,8 @@ export class Reader {
     return arr
   }
 
-  public u8Array(length: number): Uint8Array {
+  /** Reads `length` bytes, or all the bytes that are left. */
+  public u8Array(length = this.remaining): Uint8Array {
     const arr = this.bytes(this.offset, length)
     this.offset += length
     return arr

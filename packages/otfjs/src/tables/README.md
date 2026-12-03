@@ -16,7 +16,7 @@ Each table module exports:
 
 ## Adding to this directory
 
-- **Only add public modules.** Internal code lives outside `tables/`, for example `../header.ts`, `../default-readers.ts` and `../utils/table-data.ts`. If a table module needs a helper that consumers shouldn't use, put it in a module outside this directory rather than exporting it from here.
+- **Only add public modules.** Internal code lives outside `tables/`, for example `../header.ts` and `../default-readers.ts`. If a table module needs a helper that consumers shouldn't use, put it in a module outside this directory rather than exporting it from here.
 - **Define readers and writers as plain typed object literals**, not with factory functions. An unused object literal has no side effects, so bundlers drop it without any `/* @__PURE__ */` annotation.
 - **Generated code:** `*.gen.ts` files are generated from `schema/` by `pnpm generate`. They, `schema/` and test files are excluded from the package's exports, so re-export what consumers need from the hand-written `<name>.ts` wrapper.
 

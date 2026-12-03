@@ -34,9 +34,14 @@ export interface FixedDef {
   value: number | bigint | string
 }
 
+/** A count that runs to the end of the data being read. */
+export interface ToEnd {
+  kind: 'toEnd'
+}
+
 export interface BytesDef {
   kind: 'bytes'
-  count: number
+  count: number | ToEnd
   doc?: string
 }
 
@@ -57,6 +62,13 @@ export interface StructDef {
   kind: 'struct'
   name: string
   fields: Record<string, FieldDef>
+  /**
+   * Values the reader needs that aren't stored in the struct, usually from
+   * other tables, like hmtx's `numberOfHMetrics` from hhea. The reader takes
+   * them as parameters, in this order, and array counts can refer to them.
+   * Only supported in top-level structs.
+   */
+  args?: Record<string, PrimitiveDef>
 }
 
 export interface VersionedVariant {
@@ -73,8 +85,29 @@ export interface VersionedDef {
 
 export interface ArrayDef {
   kind: 'array'
-  countField: string
+  /**
+   * How many elements to read: the name of an earlier field or of an arg,
+   * an arithmetic expression over them (`'numGlyphs - numberOfHMetrics'`),
+   * or `s.toEnd`.
+   *
+   * A count that is just the name of a field is left out of the struct's
+   * interface, and writers write the array's length in its place. Fields an
+   * expression refers to are kept, and written as given.
+   */
+  count: string | ToEnd
   element: PrimitiveDef | FlagsDef | StructDef
+}
+
+/**
+ * Names an array or block of bytes that makes up a whole table, like cvt's
+ * array of i16s, so the table is the array itself rather than a struct
+ * with one field.
+ */
+export interface WholeDef {
+  kind: 'whole'
+  name: string
+  field: ArrayDef | BytesDef
+  doc?: string
 }
 
 export interface AdditiveTier {
@@ -116,7 +149,10 @@ export const s = {
   tag: prim('tag'),
   date: prim('Date'),
 
-  bytes(count: number, doc?: string): BytesDef {
+  /** Use as a count to read to the end of the table. */
+  toEnd: { kind: 'toEnd' } as ToEnd,
+
+  bytes(count: number | ToEnd, doc?: string): BytesDef {
     return { kind: 'bytes', count, doc }
   },
 
@@ -140,8 +176,12 @@ export const s = {
     return { ...type, default: value }
   },
 
-  struct(name: string, fields: Record<string, FieldDef>): StructDef {
-    return { kind: 'struct', name, fields }
+  struct(
+    name: string,
+    fields: Record<string, FieldDef>,
+    options?: { args?: Record<string, PrimitiveDef> },
+  ): StructDef {
+    return { kind: 'struct', name, fields, ...options }
   },
 
   flags(
@@ -153,10 +193,14 @@ export const s = {
   },
 
   array(
-    countField: string,
+    count: string | ToEnd,
     element: PrimitiveDef | FlagsDef | StructDef,
   ): ArrayDef {
-    return { kind: 'array', countField, element }
+    return { kind: 'array', count, element }
+  },
+
+  whole(name: string, field: ArrayDef | BytesDef, doc?: string): WholeDef {
+    return { kind: 'whole', name, field, doc }
   },
 
   versioned(

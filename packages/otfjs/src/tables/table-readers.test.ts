@@ -8,13 +8,14 @@ import {
   CmapTableWriter,
   CmapTag,
 } from './cmap.js'
-import { CvtTableReader } from './cvt.js'
-import { FpgmTableReader } from './fpgm.js'
+import { CvtTableReader, CvtTableWriter } from './cvt.js'
+import { FpgmTableReader, FpgmTableWriter } from './fpgm.js'
 import { HeadTableReader, HeadTableWriter } from './head.js'
 import { HheaTableReader } from './hhea.js'
-import { HmtxTableReader } from './hmtx.js'
+import { type HmtxTable, HmtxTableReader, HmtxTableWriter } from './hmtx.js'
 import { LocaTableReader } from './loca.js'
 import { MaxpTableReader } from './maxp.js'
+import { PrepTableReader, PrepTableWriter } from './prep.js'
 
 describe('table readers', () => {
   it('hmtx reads its dependencies from hhea and maxp', () => {
@@ -96,6 +97,46 @@ describe('table readers', () => {
 
     expect(font.readTable(CvtTableReader)).toEqual([-1, 7])
     expect([...font.readTable(FpgmTableReader)]).toEqual([1, 2, 3, 4])
+  })
+
+  it('round-trips cvt, fpgm and prep through their writers', () => {
+    const cvt = [-1, 7, 300]
+    const fpgm = new Uint8Array([0xb0, 1, 0x2c, 0x2d])
+    const prep = new Uint8Array([0xb0, 0])
+    const font = new FontHandle(
+      buildFont({
+        tables: {
+          [CvtTableWriter.tag]: CvtTableWriter.write(cvt),
+          [FpgmTableWriter.tag]: FpgmTableWriter.write(fpgm),
+          [PrepTableWriter.tag]: PrepTableWriter.write(prep),
+        },
+      }),
+    )
+
+    expect(font.readTable(CvtTableReader)).toEqual(cvt)
+    expect(font.readTable(FpgmTableReader)).toEqual(fpgm)
+    expect(font.readTable(PrepTableReader)).toEqual(prep)
+  })
+
+  it('round-trips hmtx through its writer', () => {
+    const hmtx: HmtxTable = {
+      longHorMetrics: [
+        { advanceWidth: 500, leftSideBearing: 10 },
+        { advanceWidth: 600, leftSideBearing: -20 },
+      ],
+      leftSideBearings: [30, -40],
+    }
+    const font = new FontHandle(
+      buildFont({
+        tables: {
+          hhea: hhea(2),
+          maxp: maxp(4),
+          hmtx: HmtxTableWriter.write(hmtx),
+        },
+      }),
+    )
+
+    expect(font.readTable(HmtxTableReader)).toEqual(hmtx)
   })
 
   it('round-trips cmap through its writer and reader', () => {

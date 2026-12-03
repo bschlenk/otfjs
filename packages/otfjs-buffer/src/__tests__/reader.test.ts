@@ -88,5 +88,15 @@ describe('reader.ts', () => {
       expect(() => reader.subtable(5)).toThrow(RangeError)
       expect(() => reader.u8Array(5)).toThrow(RangeError)
     })
+
+    it('reads the remaining bytes', () => {
+      const reader = new Reader(new Uint8Array([1, 2, 3, 4, 5]))
+      reader.skip(1)
+      const sub = reader.stream(3)
+      sub.u8()
+      expect(sub.remaining).toBe(2)
+      expect([...sub.u8Array()]).toEqual([3, 4])
+      expect(sub.remaining).toBe(0)
+    })
   })
 })

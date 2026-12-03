@@ -1,13 +1,19 @@
 // https://learn.microsoft.com/en-us/typography/opentype/spec/fpgm
 
 import type { TableReader } from '../table-reader.js'
-import { readTableAsU8Array } from '../utils/table-data.js'
+import type { TableWriter } from '../table-writer.js'
+import { type FpgmTable, readFpgmTable, writeFpgmTable } from './fpgm.gen.js'
 
-export type FpgmTable = Uint8Array
+export { type FpgmTable, readFpgmTable, writeFpgmTable } from './fpgm.gen.js'
 
 export const FpgmTag = 'fpgm'
 
 export const FpgmTableReader: TableReader<FpgmTable> = {
   tag: FpgmTag,
-  read: readTableAsU8Array,
+  read: readFpgmTable,
+}
+
+export const FpgmTableWriter: TableWriter<FpgmTable> = {
+  tag: FpgmTag,
+  write: writeFpgmTable,
 }
