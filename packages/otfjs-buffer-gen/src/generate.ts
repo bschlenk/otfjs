@@ -757,14 +757,18 @@ ${indent}}`
 function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
   const { target } = field
   let write: string
+  // Structs are keyed by the object, so one shared by several offsets is
+  // written once, without comparing bytes
+  let key = ''
   if (target.kind === 'struct' || target.kind === 'versioned') {
     write = `write${target.name}(w_, ${ref})`
+    key = `, ${ref}`
   } else if (target.kind === 'bytes') {
     write = `w_.buffer(${ref})`
   } else {
     write = `{\n${genArrayWrite(target, ref, indent + '  ')}\n${indent}}`
   }
-  return `w_.offset${field.type === 'u16' ? 16 : 32}(() => ${write})`
+  return `w_.offset${field.type === 'u16' ? 16 : 32}(() => ${write}${key})`
 }
 
 /**

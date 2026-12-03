@@ -338,7 +338,7 @@ describe('generate', () => {
             const w_ = new Writer()
             w_.table(() => {
               w_.u16(d_.version)
-              w_.offset16(() => writeChild(w_, d_.child))
+              w_.offset16(() => writeChild(w_, d_.child), d_.child)
               w_.u16(d_.values.length)
               w_.offset32(() => {
                 w_.array('u16', d_.values)
@@ -426,7 +426,7 @@ describe('generate', () => {
       export function writeTable(d_: Table): Uint8Array {
         const w_ = new Writer()
         w_.table(() => {
-          w_.offset32(() => writeSubtable(w_, d_.subtable))
+          w_.offset32(() => writeSubtable(w_, d_.subtable), d_.subtable)
         })
         return w_.toBuffer()
       }

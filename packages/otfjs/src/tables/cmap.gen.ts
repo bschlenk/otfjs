@@ -54,7 +54,7 @@ export function readEncodingRecord(r_: Reader): EncodingRecord {
 export function writeEncodingRecord(w_: Writer, d_: EncodingRecord): void {
   w_.u16(d_.platformId)
   w_.u16(d_.encodingId)
-  w_.offset32(() => writeCmapSubtable(w_, d_.subtable))
+  w_.offset32(() => writeCmapSubtable(w_, d_.subtable), d_.subtable)
 }
 
 export interface CmapSubtable0 {
