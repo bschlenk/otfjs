@@ -1,51 +1,17 @@
-import { Reader, Writer } from '@otfjs/buffer'
+// https://learn.microsoft.com/en-us/typography/opentype/spec/hmtx
 
 import type { TableReader } from '../table-reader.js'
 import type { TableWriter } from '../table-writer.js'
 import { HheaTableReader } from './hhea.js'
+import { type HmtxTable, readHmtxTable, writeHmtxTable } from './hmtx.gen.js'
 import { MaxpTableReader } from './maxp.js'
 
-export interface LongHorMetric {
-  advanceWidth: number
-  leftSideBearing: number
-}
-
-export interface HmtxTable {
-  longHorMetrics: LongHorMetric[]
-  leftSideBearings: number[]
-}
-
-export function readHmtxTable(
-  view: Reader,
-  numberOfHMetrics: number,
-  numGlyphs: number,
-): HmtxTable {
-  const longHorMetrics = view.array(numberOfHMetrics, () => ({
-    advanceWidth: view.u16(),
-    leftSideBearing: view.i16(),
-  }))
-
-  const leftSideBearings = view.array(numGlyphs - numberOfHMetrics, () =>
-    view.i16(),
-  )
-
-  return { longHorMetrics, leftSideBearings }
-}
-
-export function writeHmtxTable(table: HmtxTable): Uint8Array {
-  const size =
-    table.longHorMetrics.length * 4 + table.leftSideBearings.length * 2
-  const w = new Writer(size)
-
-  for (const { advanceWidth, leftSideBearing } of table.longHorMetrics) {
-    w.u16(advanceWidth)
-    w.i16(leftSideBearing)
-  }
-
-  w.array('i16', table.leftSideBearings)
-
-  return w.toBuffer()
-}
+export {
+  type HmtxTable,
+  type LongHorMetric,
+  readHmtxTable,
+  writeHmtxTable,
+} from './hmtx.gen.js'
 
 export const HmtxTag = 'hmtx'
 
