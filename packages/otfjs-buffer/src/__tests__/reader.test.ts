@@ -89,6 +89,19 @@ describe('reader.ts', () => {
       expect(() => reader.u8Array(5)).toThrow(RangeError)
     })
 
+    it('shares what it reads by following the same offset', () => {
+      const reader = new Reader(new Uint8Array([0, 4, 0, 4, 7, 8]))
+      const read = (r: Reader) => ({ value: r.u16() })
+
+      const a = reader.follow(reader.u16(), read)
+      const b = reader.follow(reader.u16(), read)
+      expect(a).toEqual({ value: 0x0708 })
+      expect(b).toBe(a)
+      // Another reader over the same bytes shares it too
+      expect(reader.subtable(2).follow(2, read)).toBe(a)
+      expect(reader.follow(4, (r) => ({ value: r.u16() }))).not.toBe(a)
+    })
+
     it('reads the remaining bytes', () => {
       const reader = new Reader(new Uint8Array([1, 2, 3, 4, 5]))
       reader.skip(1)

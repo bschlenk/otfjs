@@ -188,6 +188,33 @@ export class Reader {
     return new Reader(this.view, this.start + offset, length)
   }
 
+  /**
+   * Reads the data at `offset` with `read`, as `read(this.subtable(offset))`
+   * would. The result is cached by where it was read from, so offsets to the
+   * same data, like subtables shared between records, give the same object.
+   */
+  public follow<T>(offset: number, read: (r: Reader) => T): T {
+    const length = this.length - offset
+    this.checkRange(offset, length)
+
+    let byRead = followed.get(this.view)
+    if (!byRead) {
+      byRead = new Map<(r: Reader) => unknown, Map<string, unknown>>()
+      followed.set(this.view, byRead)
+    }
+    let cache = byRead.get(read)
+    if (!cache) {
+      cache = new Map<string, unknown>()
+      byRead.set(read, cache)
+    }
+
+    const key = `${this.start + offset}:${length}`
+    if (cache.has(key)) return cache.get(key) as T
+    const value = read(new Reader(this.view, this.start + offset, length))
+    cache.set(key, value)
+    return value
+  }
+
   public stream(length: number): Reader {
     const reader = this.subtable(this.offset, length)
     this.offset += length
@@ -228,3 +255,9 @@ export class Reader {
     }
   }
 }
+
+/** `Reader.follow`'s results, by the bytes, reader and position. */
+const followed = new WeakMap<
+  DataView,
+  Map<(r: Reader) => unknown, Map<string, unknown>>
+>()
