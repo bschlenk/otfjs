@@ -10,6 +10,7 @@ import {
   type Node as SvgNode,
 } from 'otfjs'
 
+import { range } from '../../utils/array'
 import { GlyphEditor } from './glyph-editor'
 import { HintingDebug } from './hinting-debug'
 import { HintingView } from './hinting-view'
@@ -116,7 +117,7 @@ function GlyfContainer({
             value={palette}
             onChange={(e) => setPalette(+e.currentTarget.value)}
           >
-            {Array.from({ length: paletteCount }, (_, i) => (
+            {range(paletteCount, (i) => (
               <option key={i} value={i}>
                 {i}
               </option>
