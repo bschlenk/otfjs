@@ -405,6 +405,57 @@ describe('generate', () => {
     ).toThrow("T: offsets aren't supported in additive tables")
   })
 
+  it('renames locals that would shadow the reader, writer or data', () => {
+    const Table = s.struct('Table', {
+      r: s.u8(),
+      d: s.u8(),
+      w: s.offset16(s.array('r * d', s.u8()), { nullable: true }),
+    })
+
+    expect(gen({ Table })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export interface Table {
+        r: number
+        d: number
+        w: number[] | null
+      }
+
+      export function readTable(r: Reader): Table {
+        const r_ = r.u8()
+        const d_ = r.u8()
+        const wOffset = r.u16()
+        const w_ = wOffset ? r.subtable(wOffset).array(r_ * d_, (r) => r.u8()) : null
+
+        return {
+          r: r_,
+          d: d_,
+          w: w_,
+        }
+      }
+
+      export function writeTable(d: Table): Uint8Array {
+        const w = new Writer()
+        w.table(() => {
+          w.u8(d.r)
+          w.u8(d.d)
+          if (d.w === null) {
+            w.u16(0)
+          } else {
+            const w_ = d.w
+            w.offset16(() => {
+              w.array('u8', w_)
+            })
+          }
+        })
+        return w.toBuffer()
+      }
+      "
+    `)
+  })
+
   it('throws for counts it cannot read', () => {
     expect(() =>
       gen({ T: s.struct('T', { values: s.array('missing', s.u16()) }) }),

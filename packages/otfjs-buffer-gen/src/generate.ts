@@ -355,7 +355,7 @@ function assertNoDefaults(name: string, fields: Record<string, FieldDef>) {
 
 function genStructReader(def: StructDef) {
   const params = Object.entries(def.args ?? {})
-    .map(([name, arg]) => `, ${name}: ${primitiveToTs(arg.type)}`)
+    .map(([name, arg]) => `, ${local(name)}: ${primitiveToTs(arg.type)}`)
     .join('')
 
   return `\
@@ -389,7 +389,7 @@ function genReadLines(fields: Record<string, FieldDef>, indent: string) {
     if (field.kind === 'offset') {
       return `${indent}const ${name}Offset = r.${field.type}()`
     }
-    return `${indent}const ${name} = ${genFieldReadExpr(field)}`
+    return `${indent}const ${local(name)} = ${genFieldReadExpr(field)}`
   })
   // Follow offsets once the struct is read, so counts and lengths can come
   // after them
@@ -398,8 +398,8 @@ function genReadLines(fields: Record<string, FieldDef>, indent: string) {
     const target = genOffsetTargetRead(field, `${name}Offset`)
     lines.push(
       field.nullable ?
-        `${indent}const ${name} = ${name}Offset ? ${target} : null`
-      : `${indent}const ${name} = ${target}`,
+        `${indent}const ${local(name)} = ${name}Offset ? ${target} : null`
+      : `${indent}const ${local(name)} = ${target}`,
     )
   }
   return lines
@@ -411,10 +411,10 @@ function genOffsetTargetRead(field: OffsetDef, offset: string) {
     return `read${target.name}(r.subtable(${offset}))`
   }
   if (target.kind === 'array') {
-    return `r.subtable(${offset}).array(${target.count as string}, ${genArrayElementReader(target)})`
+    return `r.subtable(${offset}).array(${localExpr(target.count as string)}, ${genArrayElementReader(target)})`
   }
   if (field.length !== undefined) {
-    return `r.subtable(${offset}, ${field.length}).u8Array()`
+    return `r.subtable(${offset}, ${local(field.length)}).u8Array()`
   }
   const count = typeof target.count === 'number' ? target.count : ''
   return `r.subtable(${offset}).u8Array(${count})`
@@ -422,7 +422,7 @@ function genOffsetTargetRead(field: OffsetDef, offset: string) {
 
 function genReturnFields(fields: Record<string, FieldDef>, indent: string) {
   return keptFields(fields)
-    .map(([name]) => `${indent}${name},`)
+    .map(([name]) => `${indent}${returnField(name)}`)
     .join('\n')
 }
 
@@ -451,7 +451,7 @@ function genArrayReadExpr(field: ArrayDef): string {
   const { count, element } = field
   let n: string
   if (typeof count === 'string') {
-    n = count
+    n = localExpr(count)
   } else {
     const size = elementSize(element)
     if (size === null) {
@@ -590,8 +590,8 @@ function genOffsetWrite(field: OffsetDef, name: string, indent: string) {
 ${indent}if (d.${name} === null) {
 ${inner}w.${field.type}(0)
 ${indent}} else {
-${inner}const ${name} = d.${name}
-${inner}${genOffsetReserve(field, name, inner)}
+${inner}const ${local(name)} = d.${name}
+${inner}${genOffsetReserve(field, local(name), inner)}
 ${indent}}`
 }
 
@@ -796,13 +796,16 @@ function genAdditiveReader(def: AdditiveDef) {
       const val = formatValue(field.value)
       return `  if (r.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
     }
-    return `  const ${name} = ${genFieldReadExpr(field)}`
+    return `  const ${local(name)} = ${genFieldReadExpr(field)}`
   })
 
   const nullInits = laterTiers.flatMap((tier) =>
     Object.entries(tier.fields)
       .filter(([, f]) => f.kind !== 'reserved' && f.kind !== 'fixed')
-      .map(([name, field]) => `  let ${name}: ${fieldToTs(field)} | undefined`),
+      .map(
+        ([name, field]) =>
+          `  let ${local(name)}: ${fieldToTs(field)} | undefined`,
+      ),
   )
 
   const nestedIfs = genAdditiveReaderTiers(laterTiers, '  ')
@@ -815,7 +818,9 @@ function genAdditiveReader(def: AdditiveDef) {
         .map(([name]) => name),
     ),
   ]
-  const returnFields = allReturnFields.map((n) => `    ${n},`).join('\n')
+  const returnFields = allReturnFields
+    .map((n) => `    ${returnField(n)}`)
+    .join('\n')
 
   return `\
 export function read${def.name}(r: Reader): ${def.name} {
@@ -838,7 +843,7 @@ function genAdditiveReaderTiers(tiers: AdditiveTier[], indent: string): string {
       const val = formatValue(field.value)
       return `${indent}  if (r.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
     }
-    return `${indent}  ${name} = ${genFieldReadExpr(field)}`
+    return `${indent}  ${local(name)} = ${genFieldReadExpr(field)}`
   })
   const inner = genAdditiveReaderTiers(rest, indent + '  ')
   const body = [...fieldLines, ...(inner ? [inner] : [])].join('\n')
@@ -947,6 +952,28 @@ ${write}
 }
 
 // ---- Helpers ----------------------------------------------------------------
+
+/**
+ * Names generated code already uses for the reader, writer and data. A
+ * field with one of these names is read into a local with a `_` suffix.
+ */
+const RESERVED_NAMES = new Set(['r', 'w', 'd'])
+
+/** The local a field is read into. */
+function local(name: string): string {
+  return RESERVED_NAMES.has(name) ? `${name}_` : name
+}
+
+/** A count expression, with its fields and args renamed to their locals. */
+function localExpr(expr: string): string {
+  return expr.replace(/[A-Za-z_]\w*/g, local)
+}
+
+/** A field in the object a reader returns, from its local. */
+function returnField(name: string): string {
+  const l = local(name)
+  return l === name ? `${name},` : `${name}: ${l},`
+}
 
 function fieldToTs(field: FieldDef): string {
   if (field.kind === 'reserved') return 'never'
