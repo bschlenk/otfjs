@@ -5,6 +5,7 @@ import type {
   BytesDef,
   FieldDef,
   FlagsDef,
+  OffsetDef,
   PrimitiveDef,
   PrimitiveType,
   StructDef,
@@ -47,7 +48,7 @@ export function generate(
   const nestedNames = new Set<string>()
   const visit = (fields: Record<string, FieldDef>) => {
     for (const field of Object.values(fields)) {
-      const type = field.kind === 'array' ? field.element : field
+      const type = innerType(field)
       if (type.kind === 'flags' && !seen.has(type.name)) {
         seen.add(type.name)
         flagsDefs.push(type)
@@ -221,21 +222,36 @@ function mask(width: number) {
 // ---- Struct generation ------------------------------------------------------
 
 /**
- * Fields that hold an array's count and nothing else. They're left out of
- * the interface, and writers derive them from the array's length.
+ * Fields that writers derive from other fields: counts of arrays, and
+ * lengths of offset targets. They're left out of the interface. Maps each
+ * to the expression writers write.
+ *
+ * A count is derived only if it's just the name of the field, and from the
+ * first array it counts that can't be null.
  */
-function getCountFields(fields: Record<string, FieldDef>): Set<string> {
-  const countFields = new Set<string>()
-  for (const field of Object.values(fields)) {
-    if (
-      field.kind === 'array' &&
-      typeof field.count === 'string' &&
-      Object.hasOwn(fields, field.count)
-    ) {
-      countFields.add(field.count)
+function getDerivedFields(fields: Record<string, FieldDef>) {
+  const derived = new Map<string, string>()
+  const add = (fieldName: string, ref: string) => {
+    if (Object.hasOwn(fields, fieldName) && !derived.has(fieldName)) {
+      derived.set(fieldName, `${ref}.length`)
     }
   }
-  return countFields
+  for (const [name, field] of Object.entries(fields)) {
+    if (field.kind === 'array' && typeof field.count === 'string') {
+      add(field.count, `d.${name}`)
+    }
+    if (field.kind !== 'offset') continue
+    if (field.length) add(field.length, `d.${name}`)
+    const { target } = field
+    if (
+      target.kind === 'array' &&
+      typeof target.count === 'string' &&
+      !field.nullable
+    ) {
+      add(target.count, `d.${name}`)
+    }
+  }
+  return derived
 }
 
 /**
@@ -248,26 +264,47 @@ function validateCounts(
   args: Record<string, PrimitiveDef> = {},
 ) {
   const fieldNames = Object.keys(fields)
-  for (const [arrayName, field] of Object.entries(fields)) {
-    if (field.kind !== 'array' || typeof field.count !== 'string') continue
-    const where = `${name}.${arrayName}`
-    if (!/^[\w\s+\-*/()]+$/.test(field.count)) {
-      throw new Error(`${where}: invalid count '${field.count}'`)
+  const checkField = (where: string, id: string, before?: string) => {
+    const idx = fieldNames.indexOf(id)
+    if (idx === -1) throw new Error(`${where}: count field '${id}' not found`)
+    if (before !== undefined && idx >= fieldNames.indexOf(before)) {
+      throw new Error(
+        `${where}: count field '${id}' must come before the array`,
+      )
     }
-    for (const [id] of field.count.matchAll(/[A-Za-z_]\w*/g)) {
-      if (Object.hasOwn(args, id)) continue
-      const countIdx = fieldNames.indexOf(id)
-      if (countIdx === -1) {
-        throw new Error(`${where}: count field '${id}' not found`)
+    if (fields[id].kind !== 'primitive') {
+      throw new Error(`${where}: count field '${id}' must be a primitive`)
+    }
+  }
+  const checkCount = (where: string, count: string, before?: string) => {
+    if (!/^[\w\s+\-*/()]+$/.test(count)) {
+      throw new Error(`${where}: invalid count '${count}'`)
+    }
+    for (const [id] of count.matchAll(/[A-Za-z_]\w*/g)) {
+      if (!Object.hasOwn(args, id)) checkField(where, id, before)
+    }
+  }
+
+  for (const [fieldName, field] of Object.entries(fields)) {
+    const where = `${name}.${fieldName}`
+    if (field.kind === 'array' && typeof field.count === 'string') {
+      checkCount(where, field.count, fieldName)
+    }
+    if (field.kind !== 'offset') continue
+    // Offsets are followed after the whole struct is read, so their counts
+    // and lengths can come from fields anywhere in it.
+    const { target } = field
+    if (target.kind === 'array') {
+      if (typeof target.count !== 'string') {
+        throw new Error(`${where}: an offset's array needs a count`)
       }
-      if (countIdx >= fieldNames.indexOf(arrayName)) {
-        throw new Error(
-          `${where}: count field '${id}' must come before the array`,
-        )
+      checkCount(where, target.count)
+    }
+    if (field.length !== undefined) {
+      if (target.kind !== 'bytes') {
+        throw new Error(`${where}: only offsets to bytes can have a length`)
       }
-      if (fields[id].kind !== 'primitive') {
-        throw new Error(`${where}: count field '${id}' must be a primitive`)
-      }
+      checkField(where, field.length)
     }
   }
 }
@@ -343,14 +380,44 @@ function genInterfaceFields(fields: Record<string, FieldDef>) {
 
 /** Reads each field into a local named after it. */
 function genReadLines(fields: Record<string, FieldDef>, indent: string) {
-  return Object.entries(fields).map(([name, field]) => {
+  const lines = Object.entries(fields).map(([name, field]) => {
     if (field.kind === 'reserved') return `${indent}r.skip(${field.bytes})`
     if (field.kind === 'fixed') {
       const val = formatValue(field.value)
       return `${indent}if (r.${typeToFn(field.type)}() !== ${val}) throw new Error('${name}: expected ${val}')`
     }
+    if (field.kind === 'offset') {
+      return `${indent}const ${name}Offset = r.${field.type}()`
+    }
     return `${indent}const ${name} = ${genFieldReadExpr(field)}`
   })
+  // Follow offsets once the struct is read, so counts and lengths can come
+  // after them
+  for (const [name, field] of Object.entries(fields)) {
+    if (field.kind !== 'offset') continue
+    const target = genOffsetTargetRead(field, `${name}Offset`)
+    lines.push(
+      field.nullable ?
+        `${indent}const ${name} = ${name}Offset ? ${target} : null`
+      : `${indent}const ${name} = ${target}`,
+    )
+  }
+  return lines
+}
+
+function genOffsetTargetRead(field: OffsetDef, offset: string) {
+  const { target } = field
+  if (target.kind === 'struct') {
+    return `read${target.name}(r.subtable(${offset}))`
+  }
+  if (target.kind === 'array') {
+    return `r.subtable(${offset}).array(${target.count as string}, ${genArrayElementReader(target)})`
+  }
+  if (field.length !== undefined) {
+    return `r.subtable(${offset}, ${field.length}).u8Array()`
+  }
+  const count = typeof target.count === 'number' ? target.count : ''
+  return `r.subtable(${offset}).u8Array(${count})`
 }
 
 function genReturnFields(fields: Record<string, FieldDef>, indent: string) {
@@ -364,12 +431,10 @@ function genReturnFields(fields: Record<string, FieldDef>, indent: string) {
  * neither are counts, which writers derive.
  */
 function keptFields(fields: Record<string, FieldDef>) {
-  const countFields = getCountFields(fields)
+  const derived = getDerivedFields(fields)
   return Object.entries(fields).filter(
     ([name, field]) =>
-      field.kind !== 'reserved' &&
-      field.kind !== 'fixed' &&
-      !countFields.has(name),
+      field.kind !== 'reserved' && field.kind !== 'fixed' && !derived.has(name),
   )
 }
 
@@ -420,17 +485,48 @@ function genArrayElementReader(field: ArrayDef): string {
 }
 
 function genStructWriter(def: StructDef) {
-  const size = computeWriterSize(def.fields, 0)
-  const writerInit = size === null ? `new Writer()` : `new Writer(${size})`
   const input = hasDefaults(def.fields) ? `${def.name}Init` : def.name
+  const [begin, end] = genTableScope(def.fields, '  ')
   return `\
 export function write${def.name}(d: ${input}): Uint8Array {
-  const w = ${writerInit}
-
+  const w = ${genWriterInit(def.fields, 0)}
+${begin}
 ${genWriteLines(def.fields, '  ').join('\n')}
-
+${end}
   return w.toBuffer()
 }`
+}
+
+function genWriterInit(fields: Record<string, FieldDef>, baseSize: number) {
+  // The size of offset targets isn't known up front
+  const size = hasOffsets(fields) ? null : computeWriterSize(fields, baseSize)
+  return size === null ? `new Writer()` : `new Writer(${size})`
+}
+
+/**
+ * The lines that make a top-level struct a table, so its offsets are
+ * relative to its start, and their targets are written after it. Blank
+ * lines if it has no offsets.
+ */
+function genTableScope(fields: Record<string, FieldDef>, indent: string) {
+  if (!hasOffsets(fields)) return ['', '']
+  return [`${indent}w.beginTable()`, `${indent}w.endTable()`]
+}
+
+/**
+ * Whether writing these fields writes offsets into the current table,
+ * including from structs read inline. Offset targets are tables of their
+ * own, so their offsets don't count.
+ */
+function hasOffsets(fields: Record<string, FieldDef>): boolean {
+  return Object.values(fields).some((field) => {
+    if (field.kind === 'offset') return true
+    if (field.kind === 'struct') return hasOffsets(field.fields)
+    if (field.kind === 'array' && field.element.kind === 'struct') {
+      return hasOffsets(field.element.fields)
+    }
+    return false
+  })
 }
 
 /**
@@ -450,7 +546,7 @@ ${genWriteLines(def.fields, '  ').join('\n')}
 
 /** Writes each field of `d`. */
 function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
-  const countFields = getCountFields(fields)
+  const derived = getDerivedFields(fields)
   return Object.entries(fields).map(([name, field]) => {
     if (field.kind === 'reserved') return `${indent}w.skip(${field.bytes})`
     if (field.kind === 'bytes') return `${indent}w.buffer(d.${name})`
@@ -466,8 +562,10 @@ function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
     if (field.kind === 'struct') {
       return `${indent}write${field.name}(w, d.${name})`
     }
-    if (countFields.has(name)) {
-      return `${indent}w.${typeToFn(field.type)}(d.${getArrayForCountField(name, fields)}.length)`
+    if (field.kind === 'offset') return genOffsetWrite(field, name, indent)
+    const value = derived.get(name)
+    if (value !== undefined) {
+      return `${indent}w.${typeToFn(field.type)}(${value})`
     }
     if (field.default !== undefined) {
       return `${indent}w.${typeToFn(field.type)}(d.${name} ?? ${formatValue(field.default)})`
@@ -476,16 +574,33 @@ function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
   })
 }
 
-function getArrayForCountField(
-  countFieldName: string,
-  fields: Record<string, FieldDef>,
-): string {
-  for (const [name, field] of Object.entries(fields)) {
-    if (field.kind === 'array' && field.count === countFieldName) {
-      return name
-    }
+/** Reserves the offset, and queues its target to be written. */
+function genOffsetWrite(field: OffsetDef, name: string, indent: string) {
+  if (!field.nullable) {
+    return `${indent}${genOffsetReserve(field, `d.${name}`, indent)}`
   }
-  throw new Error(`No array field found for count field '${countFieldName}'`)
+  // A local, since the null check doesn't narrow d.${name} in the callback
+  const inner = indent + '  '
+  return `\
+${indent}if (d.${name} === null) {
+${inner}w.${field.type}(0)
+${indent}} else {
+${inner}const ${name} = d.${name}
+${inner}${genOffsetReserve(field, name, inner)}
+${indent}}`
+}
+
+function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
+  const { target } = field
+  let write: string
+  if (target.kind === 'struct') {
+    write = `write${target.name}(w, ${ref})`
+  } else if (target.kind === 'bytes') {
+    write = `w.buffer(${ref})`
+  } else {
+    write = `{\n${genArrayWrite(target, ref, indent + '  ')}\n${indent}}`
+  }
+  return `w.offset${field.type === 'u16' ? 16 : 32}(() => ${write})`
 }
 
 /**
@@ -568,13 +683,18 @@ ${cases.join('\n')}
 function genVersionedWriter(def: VersionedDef) {
   const cases = def.variants.map((v) => {
     const versionHex = formatVersionHex(v.version, def.versionType)
-    const size = computeWriterSize(
-      v.struct.fields,
-      primitiveSize(def.versionType),
-    )
-    const lines = genWriteLines(v.struct.fields, '      ')
-    const writerInit = size === null ? `new Writer()` : `new Writer(${size})`
-    return `    case ${versionHex}: {\n      const w = ${writerInit}\n      w.${typeToFn(def.versionType)}(d.version)\n${lines.join('\n')}\n      return w.toBuffer()\n    }`
+    const fields = v.struct.fields
+    const writerInit = genWriterInit(fields, primitiveSize(def.versionType))
+    const [begin, end] = genTableScope(fields, '      ')
+    const lines = [
+      `      const w = ${writerInit}`,
+      begin,
+      `      w.${typeToFn(def.versionType)}(d.version)`,
+      ...genWriteLines(fields, '      '),
+      end,
+      `      return w.toBuffer()`,
+    ].filter(Boolean)
+    return `    case ${versionHex}: {\n${lines.join('\n')}\n    }`
   })
 
   return `\
@@ -595,7 +715,14 @@ function formatVersionHex(value: number, type: PrimitiveType): string {
 // ---- Additive generation ----------------------------------------------------
 
 function genAdditiveCode(def: AdditiveDef) {
-  for (const tier of def.tiers) assertNoDefaults(def.name, tier.fields)
+  for (const tier of def.tiers) {
+    assertNoDefaults(def.name, tier.fields)
+    if (Object.values(tier.fields).some((f) => f.kind === 'offset')) {
+      throw new Error(
+        `${def.name}: offsets aren't supported in additive tables`,
+      )
+    }
+  }
   validateCounts(
     def.name,
     Object.assign({}, ...def.tiers.map((t) => t.fields)) as Record<
@@ -823,7 +950,17 @@ function fieldToTs(field: FieldDef): string {
   if (field.kind === 'flags') return field.name
   if (field.kind === 'struct') return field.name
   if (field.kind === 'array') return `${fieldToTs(field.element)}[]`
+  if (field.kind === 'offset') {
+    return fieldToTs(field.target) + (field.nullable ? ' | null' : '')
+  }
   return primitiveToTs(field.type)
+}
+
+/** The flags or struct type a field holds, through arrays and offsets. */
+function innerType(field: FieldDef): FieldDef {
+  if (field.kind === 'offset') return innerType(field.target)
+  if (field.kind === 'array') return field.element
+  return field
 }
 
 function primitiveToTs(type: PrimitiveType): string {

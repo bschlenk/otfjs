@@ -211,6 +211,200 @@ describe('generate', () => {
     `)
   })
 
+  it('follows offsets in records relative to their table', () => {
+    const Record = s.struct('Record', {
+      tag: s.tag(),
+      data: s.offset32(s.bytes(s.toEnd), { length: 'dataLength' }),
+      dataLength: s.u32(),
+    })
+    const Table = s.struct('Table', {
+      count: s.u32(),
+      records: s.array('count', Record),
+    })
+
+    expect(gen({ Table })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export interface Table {
+        records: Record[]
+      }
+
+      export function readTable(r: Reader): Table {
+        const count = r.u32()
+        const records = r.array(count, readRecord)
+
+        return {
+          records,
+        }
+      }
+
+      export function writeTable(d: Table): Uint8Array {
+        const w = new Writer()
+        w.beginTable()
+        w.u32(d.records.length)
+        for (const item of d.records) {
+          writeRecord(w, item)
+        }
+        w.endTable()
+        return w.toBuffer()
+      }
+
+      export interface Record {
+        tag: string
+        data: Uint8Array
+      }
+
+      export function readRecord(r: Reader): Record {
+        const tag = r.tag()
+        const dataOffset = r.u32()
+        const dataLength = r.u32()
+        const data = r.subtable(dataOffset, dataLength).u8Array()
+
+        return {
+          tag,
+          data,
+        }
+      }
+
+      export function writeRecord(w: Writer, d: Record): void {
+        w.tag(d.tag)
+        w.offset32(() => w.buffer(d.data))
+        w.u32(d.data.length)
+      }
+      "
+    `)
+  })
+
+  it('follows offsets to structs and arrays, which may be null', () => {
+    const Child = s.struct('Child', {
+      value: s.u16(),
+      grandchild: s.offset16(s.bytes(2)),
+    })
+    const Table = s.versioned('Table', s.u16(), {
+      1: s.struct('Table1', {
+        child: s.offset16(Child),
+        numValues: s.u16(),
+        values: s.offset32(s.array('numValues', s.u16())),
+        numLabels: s.u16(),
+        labels: s.offset32(s.array('numLabels', s.u16()), { nullable: true }),
+      }),
+    })
+
+    expect(gen({ Table })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export interface Table1 {
+        version: 0x0001
+        child: Child
+        values: number[]
+        numLabels: number
+        labels: number[] | null
+      }
+
+      export type Table = Table1
+
+      export function readTable(r: Reader): Table {
+        const version = r.u16()
+        switch (version) {
+          case 0x0001: {
+            const childOffset = r.u16()
+            const numValues = r.u16()
+            const valuesOffset = r.u32()
+            const numLabels = r.u16()
+            const labelsOffset = r.u32()
+            const child = readChild(r.subtable(childOffset))
+            const values = r.subtable(valuesOffset).array(numValues, (r) => r.u16())
+            const labels = labelsOffset ? r.subtable(labelsOffset).array(numLabels, (r) => r.u16()) : null
+            return {
+              version,
+              child,
+              values,
+              numLabels,
+              labels,
+            }
+          }
+          default:
+            throw new Error(\`Unknown Table version: 0x\${version.toString(16).toUpperCase()}\`)
+        }
+      }
+
+      export function writeTable(d: Table): Uint8Array {
+        switch (d.version) {
+          case 0x0001: {
+            const w = new Writer()
+            w.beginTable()
+            w.u16(d.version)
+            w.offset16(() => writeChild(w, d.child))
+            w.u16(d.values.length)
+            w.offset32(() => {
+              w.array('u16', d.values)
+            })
+            w.u16(d.numLabels)
+            if (d.labels === null) {
+              w.u32(0)
+            } else {
+              const labels = d.labels
+              w.offset32(() => {
+                w.array('u16', labels)
+              })
+            }
+            w.endTable()
+            return w.toBuffer()
+          }
+          default:
+            throw new Error(\`Unknown Table version\`)
+        }
+      }
+
+      export interface Child {
+        value: number
+        grandchild: Uint8Array
+      }
+
+      export function readChild(r: Reader): Child {
+        const value = r.u16()
+        const grandchildOffset = r.u16()
+        const grandchild = r.subtable(grandchildOffset).u8Array(2)
+
+        return {
+          value,
+          grandchild,
+        }
+      }
+
+      export function writeChild(w: Writer, d: Child): void {
+        w.u16(d.value)
+        w.offset16(() => w.buffer(d.grandchild))
+      }
+      "
+    `)
+  })
+
+  it('throws for offsets it cannot follow', () => {
+    expect(() =>
+      gen({ T: s.struct('T', { a: s.offset16(s.array(s.toEnd, s.u16())) }) }),
+    ).toThrow("T.a: an offset's array needs a count")
+
+    expect(() =>
+      gen({
+        T: s.struct('T', {
+          n: s.u16(),
+          a: s.offset16(s.array('n', s.u16()), { length: 'n' }),
+        }),
+      }),
+    ).toThrow('T.a: only offsets to bytes can have a length')
+
+    expect(() =>
+      gen({
+        T: s.additive('T', s.u16(), { 0: { a: s.offset16(s.bytes(2)) } }),
+      }),
+    ).toThrow("T: offsets aren't supported in additive tables")
+  })
+
   it('throws for counts it cannot read', () => {
     expect(() =>
       gen({ T: s.struct('T', { values: s.array('missing', s.u16()) }) }),

@@ -98,6 +98,38 @@ export interface ArrayDef {
   element: PrimitiveDef | FlagsDef | StructDef
 }
 
+/** What an offset points to. */
+export type OffsetTarget = StructDef | ArrayDef | BytesDef
+
+/**
+ * An offset to a struct, an array or a block of bytes. The struct's
+ * interface holds the target itself, under the field's name.
+ *
+ * Offsets are relative to the start of the nearest struct that is a table:
+ * the top-level struct, or a struct reached through an offset. Structs read
+ * inline, like the elements of an array, aren't tables, so offsets in them
+ * are relative to the table that contains them.
+ */
+export interface OffsetDef {
+  kind: 'offset'
+  type: 'u16' | 'u32'
+  target: OffsetTarget
+  /** Whether the offset can be 0, giving a null target. */
+  nullable: boolean
+  /**
+   * A field in the same struct holding the target's length in bytes. Only
+   * for targets that are bytes. Writers derive it from the target.
+   */
+  length?: string
+  doc?: string
+}
+
+export interface OffsetOptions {
+  nullable?: boolean
+  length?: string
+  doc?: string
+}
+
 /**
  * Names an array or block of bytes that makes up a whole table, like cvt's
  * array of i16s, so the table is the array itself rather than a struct
@@ -130,6 +162,7 @@ export type FieldDef =
   | FlagsDef
   | StructDef
   | ArrayDef
+  | OffsetDef
 
 function prim(type: PrimitiveType) {
   return (doc?: string): PrimitiveDef => ({ kind: 'primitive', type, doc })
@@ -199,6 +232,14 @@ export const s = {
     return { kind: 'array', count, element }
   },
 
+  offset16(target: OffsetTarget, options?: OffsetOptions): OffsetDef {
+    return offset('u16', target, options)
+  },
+
+  offset32(target: OffsetTarget, options?: OffsetOptions): OffsetDef {
+    return offset('u32', target, options)
+  },
+
   whole(name: string, field: ArrayDef | BytesDef, doc?: string): WholeDef {
     return { kind: 'whole', name, field, doc }
   },
@@ -236,4 +277,12 @@ export const s = {
         })),
     }
   },
+}
+
+function offset(
+  type: 'u16' | 'u32',
+  target: OffsetTarget,
+  { nullable = false, length, doc }: OffsetOptions = {},
+): OffsetDef {
+  return { kind: 'offset', type, target, nullable, length, doc }
 }
