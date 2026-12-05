@@ -686,6 +686,273 @@ describe('generate', () => {
     ).toThrow('Inner: args are only supported in top-level structs')
   })
 
+  it('dispatches by conditions, with custom, conditional and selected fields', () => {
+    const PartFlags = s.flags('PartFlags', s.u8(), {
+      more: 0,
+      wide: 1,
+      scaled: 2,
+      hasData: 3,
+    })
+    const Part = s.struct('Part', {
+      flags: PartFlags,
+      value: s.select({ '$flags.wide': s.i16() }, s.i8()),
+      scale: s.array('flags.scaled ? 1 : 0', s.f2dot14()),
+    })
+    const Shape = s.match('Shape', 'count', s.i16(), {
+      simple: {
+        when: '$count >= 0',
+        write: '$ends.length',
+        struct: s.struct('SimpleShape', {
+          ends: s.array('count', s.u16()),
+          data: s.bytes(s.leadingCount(s.u16())),
+          points: s.custom('Points', './points.js', {
+            args: ['ends'],
+            spread: true,
+          }),
+        }),
+      },
+      composite: {
+        when: '$count < 0',
+        write: '-1',
+        struct: s.struct('CompositeShape', {
+          parts: s.array(s.whileFlag('flags', 'more'), Part),
+          data: s.when(
+            '$parts.some((p) => p.flags.hasData)',
+            s.bytes(s.leadingCount(s.u16())),
+          ),
+        }),
+      },
+    })
+
+    expect(gen({ Shape })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, type Writer } from '@otfjs/buffer'
+      import { type Points, readPoints, writePoints } from './points.js'
+
+      export class PartFlags {
+        value: number
+
+        constructor(value = 0) {
+          this.value = value
+        }
+
+        get more(): boolean {
+          return (this.value & 0x1) !== 0
+        }
+
+        set more(on: boolean) {
+          this.value = (on ? this.value | 0x1 : this.value & ~0x1)
+        }
+
+        get wide(): boolean {
+          return (this.value & 0x2) !== 0
+        }
+
+        set wide(on: boolean) {
+          this.value = (on ? this.value | 0x2 : this.value & ~0x2)
+        }
+
+        get scaled(): boolean {
+          return (this.value & 0x4) !== 0
+        }
+
+        set scaled(on: boolean) {
+          this.value = (on ? this.value | 0x4 : this.value & ~0x4)
+        }
+
+        get hasData(): boolean {
+          return (this.value & 0x8) !== 0
+        }
+
+        set hasData(on: boolean) {
+          this.value = (on ? this.value | 0x8 : this.value & ~0x8)
+        }
+
+        toJSON() {
+          return {
+            value: this.value,
+            more: this.more,
+            wide: this.wide,
+            scaled: this.scaled,
+            hasData: this.hasData,
+          }
+        }
+      }
+
+      export function readPartFlags(r_: Reader): PartFlags {
+        return new PartFlags(r_.u8())
+      }
+
+      export interface SimpleShape extends Points {
+        type: 'simple'
+        ends: number[]
+        data: Uint8Array
+      }
+
+      export interface CompositeShape {
+        type: 'composite'
+        parts: Part[]
+        data: Uint8Array
+      }
+
+      export type Shape = SimpleShape | CompositeShape
+
+      export function readShape(r_: Reader): Shape {
+        const count = r_.i16()
+        if (count >= 0) {
+          const ends = r_.array(count, (r_) => r_.u16())
+          const data = r_.u8Array(r_.u16())
+          const points = readPoints(r_, ends)
+          return {
+            type: 'simple',
+            ends,
+            data,
+            ...points,
+          }
+        }
+        if (count < 0) {
+          const parts = r_.arrayWhile(readPart, (item) => item.flags.more)
+          const data = (parts.some((p) => p.flags.hasData)) ? r_.u8Array(r_.u16()) : new Uint8Array()
+          return {
+            type: 'composite',
+            parts,
+            data,
+          }
+        }
+        throw new Error(\`Unknown Shape count: \${count}\`)
+      }
+
+      export function writeShape(w_: Writer, d_: Shape): void {
+        switch (d_.type) {
+          case 'simple': {
+            w_.i16(d_.ends.length)
+            w_.array('u16', d_.ends)
+            w_.u16(d_.data.length)
+            w_.buffer(d_.data)
+            writePoints(w_, d_)
+            return
+          }
+          case 'composite': {
+            w_.i16(-1)
+            for (let i = 0; i < d_.parts.length; ++i) {
+              writePart(w_, d_.parts[i], i < d_.parts.length - 1)
+            }
+            if (d_.parts.some((p) => p.flags.hasData)) {
+              w_.u16(d_.data.length)
+              w_.buffer(d_.data)
+            } else if (d_.data.length) {
+              throw new Error("data is only written when parts.some((p) => p.flags.hasData)")
+            }
+            return
+          }
+          default:
+            throw new Error(\`Unknown Shape type\`)
+        }
+      }
+
+      export interface Part {
+        flags: PartFlags
+        value: number
+        scale: number[]
+      }
+
+      export function readPart(r_: Reader): Part {
+        const flags = readPartFlags(r_)
+        const value = (flags.wide) ? r_.i16() : r_.i8()
+        const scale = r_.array(flags.scaled ? 1 : 0, (r_) => r_.f2dot14())
+
+        return {
+          flags,
+          value,
+          scale,
+        }
+      }
+
+      export function writePart(w_: Writer, d_: Part, more_: boolean): void {
+        w_.u8(more_ ? d_.flags.value | 0x1 : d_.flags.value & ~0x1)
+        if (d_.flags.wide) {
+          w_.i16(d_.value)
+        } else {
+          w_.i8(d_.value)
+        }
+        w_.array('f2dot14', d_.scale)
+      }
+      "
+    `)
+  })
+
+  it('reads and writes a custom field kept under its name', () => {
+    const T = s.struct('T', {
+      count: s.u16(),
+      body: s.custom('Body', './body.js', { args: ['count', 'count * 2'] }),
+    })
+    expect(gen({ T })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+      import { type Body, readBody, writeBody } from './body.js'
+
+      export interface T {
+        count: number
+        body: Body
+      }
+
+      export function readT(r_: Reader): T {
+        const count = r_.u16()
+        const body = readBody(r_, count, count * 2)
+
+        return {
+          count,
+          body,
+        }
+      }
+
+      export function writeT(d_: T): Uint8Array {
+        const w_ = new Writer()
+
+        w_.u16(d_.count)
+        writeBody(w_, d_.body)
+
+        return w_.toBuffer()
+      }
+      "
+    `)
+  })
+
+  it('throws for conditions on fields it cannot use', () => {
+    expect(() =>
+      gen({
+        T: s.struct('T', {
+          data: s.when('$later > 0', s.bytes(2)),
+          later: s.u16(),
+        }),
+      }),
+    ).toThrow("T.data: field 'later' must come before it")
+    expect(() =>
+      gen({
+        T: s.struct('T', {
+          count: s.u16(),
+          items: s.array('count', s.u16()),
+          data: s.when('$count > 0', s.bytes(2)),
+        }),
+      }),
+    ).toThrow("T.data: 'count' is derived, so can't be used here")
+  })
+
+  it('throws for s.whileFlag over elements without the flag', () => {
+    const Part = s.struct('Part', { flags: s.u16() })
+    expect(() =>
+      gen({
+        T: s.struct('T', {
+          parts: s.array(s.whileFlag('flags', 'more'), Part),
+        }),
+      }),
+    ).toThrow(
+      "s.whileFlag needs struct elements with a flags field 'flags' with a one-bit flag 'more'",
+    )
+  })
+
   it('throws for a whole table with a counted array', () => {
     expect(() => gen({ A: s.whole('A', s.array('count', s.u16())) })).toThrow(
       "A: a whole table's array count must be s.toEnd",
