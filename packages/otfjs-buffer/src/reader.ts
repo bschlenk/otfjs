@@ -21,20 +21,38 @@ export class Reader {
   /** The current position, relative to the start of this reader's range. */
   public offset = 0
 
+  /**
+   * `follow`'s results by position in `view`, shared by every reader made
+   * from the same root reader.
+   */
+  readonly #followed: Map<number, Followed>
+
   constructor(data: Uint8Array)
-  /** @internal Share `view`, reading `length` bytes from `start`. */
-  constructor(view: DataView, start: number, length: number)
-  constructor(data: Uint8Array | DataView, start?: number, length?: number) {
+  /** @internal Share `view` and `followed`, reading `length` bytes from `start`. */
+  constructor(
+    view: DataView,
+    start: number,
+    length: number,
+    followed: Map<number, Followed>,
+  )
+  constructor(
+    data: Uint8Array | DataView,
+    start?: number,
+    length?: number,
+    followed?: Map<number, Followed>,
+  ) {
     // Tell the internal form apart by its arguments rather than with
     // `instanceof DataView`, which fails for views from another realm.
-    if (start !== undefined && length !== undefined) {
+    if (start !== undefined && length !== undefined && followed) {
       this.view = data as DataView
       this.start = start
       this.length = length
+      this.#followed = followed
     } else {
       this.view = asDataView(data)
       this.start = 0
       this.length = data.byteLength
+      this.#followed = new Map()
     }
   }
 
@@ -185,7 +203,7 @@ export class Reader {
    */
   public subtable(offset: number, length = this.length - offset): Reader {
     this.checkRange(offset, length)
-    return new Reader(this.view, this.start + offset, length)
+    return new Reader(this.view, this.start + offset, length, this.#followed)
   }
 
   /**
@@ -194,24 +212,15 @@ export class Reader {
    * same data, like subtables shared between records, give the same object.
    */
   public follow<T>(offset: number, read: (r: Reader) => T): T {
-    const length = this.length - offset
-    this.checkRange(offset, length)
-
-    let byRead = followed.get(this.view)
-    if (!byRead) {
-      byRead = new Map<(r: Reader) => unknown, Map<string, unknown>>()
-      followed.set(this.view, byRead)
-    }
-    let cache = byRead.get(read)
-    if (!cache) {
-      cache = new Map<string, unknown>()
-      byRead.set(read, cache)
+    const reader = this.subtable(offset)
+    const at = this.start + offset
+    const known = this.#followed.get(at)
+    if (known?.read === read && known.length === reader.length) {
+      return known.value as T
     }
 
-    const key = `${this.start + offset}:${length}`
-    if (cache.has(key)) return cache.get(key) as T
-    const value = read(new Reader(this.view, this.start + offset, length))
-    cache.set(key, value)
+    const value = read(reader)
+    this.#followed.set(at, { read, length: reader.length, value })
     return value
   }
 
@@ -256,8 +265,9 @@ export class Reader {
   }
 }
 
-/** `Reader.follow`'s results, by the bytes, reader and position. */
-const followed = new WeakMap<
-  DataView,
-  Map<(r: Reader) => unknown, Map<string, unknown>>
->()
+/** What `Reader.follow` read at a position, and how. */
+interface Followed {
+  read: (r: Reader) => unknown
+  length: number
+  value: unknown
+}
