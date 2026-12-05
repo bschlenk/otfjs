@@ -17,6 +17,7 @@ interface PendingOffset {
   at: number
   size: 2 | 4
   write: (w: Writer) => void
+  key: unknown
 }
 
 /** A table that offsets are relative to. */
@@ -178,6 +179,11 @@ export class Writer {
    * the target of each offset is written after the table, in the order the
    * offsets were written, and the offset is filled in. Each target is a
    * table of its own, so offsets inside it are relative to the target.
+   *
+   * A target whose bytes, including everything it points to, match an
+   * earlier target of the same table isn't written again; its offset points
+   * at the earlier one. So does a target with the same `key` as an earlier
+   * one, without being written to compare.
    */
   public table(write: (w: Writer) => void): void {
     const table: TableScope = { start: this.offset, offsets: [] }
@@ -188,40 +194,89 @@ export class Writer {
       this.#tables.pop()
     }
 
-    for (const { at, size, write: writeTarget } of table.offsets) {
-      const offset = this.offset - table.start
+    // Targets written so far, so identical ones can be shared
+    const written: { start: number; end: number }[] = []
+    const byKey = new Map<unknown, number>()
+
+    for (const { at, size, write: writeTarget, key } of table.offsets) {
+      let start = key === undefined ? undefined : byKey.get(key)
+      if (start === undefined) {
+        start = this.#writeTarget(writeTarget, written)
+        if (key !== undefined) byKey.set(key, start)
+      }
+
+      const offset = start - table.start
       if (size === 2 && offset > 0xffff) {
         throw new RangeError(`Offset ${offset} does not fit in 16 bits`)
       }
       this.at(at, (w) => (size === 2 ? w.u16(offset) : w.u32(offset)))
-      this.table(writeTarget)
     }
   }
 
   /**
    * Reserves a 16-bit offset, and calls `write` to write its target after the
-   * current table. Only valid inside `table`.
+   * current table. Only valid inside `table`. Offsets with the same `key`
+   * share one target, which is written once.
    */
-  public offset16(write: (w: Writer) => void): void {
-    this.#reserveOffset(2, write)
+  public offset16(write: (w: Writer) => void, key?: unknown): void {
+    this.#reserveOffset(2, write, key)
   }
 
   /**
    * Reserves a 32-bit offset, and calls `write` to write its target after the
-   * current table. Only valid inside `table`.
+   * current table. Only valid inside `table`. Offsets with the same `key`
+   * share one target, which is written once.
    */
-  public offset32(write: (w: Writer) => void): void {
-    this.#reserveOffset(4, write)
+  public offset32(write: (w: Writer) => void, key?: unknown): void {
+    this.#reserveOffset(4, write, key)
   }
 
   public checksum() {
     return computeChecksum(new Uint8Array(this.data))
   }
 
-  #reserveOffset(size: 2 | 4, write: (w: Writer) => void) {
+  /**
+   * Writes an offset's target, and returns where it starts: where it was
+   * written, or where an identical target in `written` was.
+   */
+  #writeTarget(
+    write: (w: Writer) => void,
+    written: { start: number; end: number }[],
+  ): number {
+    const start = this.offset
+    this.table(write)
+    const end = this.offset
+
+    const same = written.find((t) => this.#sameBytes(t.start, t.end, start))
+    if (same) {
+      this.#truncate(start)
+      return same.start
+    }
+    written.push({ start, end })
+    return start
+  }
+
+  /** Whether the bytes from `start` to `end` repeat from `other` to the end. */
+  #sameBytes(start: number, end: number, other: number): boolean {
+    if (end - start !== this.offset - other) return false
+    const bytes = new Uint8Array(this.data)
+    for (let i = 0; i < end - start; ++i) {
+      if (bytes[start + i] !== bytes[other + i]) return false
+    }
+    return true
+  }
+
+  /** Drops everything from `offset` on, zeroing it, since `skip` doesn't. */
+  #truncate(offset: number) {
+    new Uint8Array(this.data, offset, this.length - offset).fill(0)
+    this.offset = offset
+    this.maxOffset = offset
+  }
+
+  #reserveOffset(size: 2 | 4, write: (w: Writer) => void, key: unknown) {
     const table = this.#tables.at(-1)
     assert(table !== undefined, 'offsets must be written inside Writer.table')
-    table.offsets.push({ at: this.offset, size, write })
+    table.offsets.push({ at: this.offset, size, write, key })
     this.skip(size)
   }
 

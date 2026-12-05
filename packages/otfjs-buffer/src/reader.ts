@@ -2,6 +2,13 @@ import { from2dot14, from16dot16 } from './bit.js'
 import { fromLongDateTime } from './date.js'
 import { asDataView } from './utils.js'
 
+/** What `Reader.follow` read at a position, and how. */
+interface Followed {
+  read: (r: Reader) => unknown
+  length: number
+  value: unknown
+}
+
 /**
  * Reads big-endian values from a range of bytes, advancing `offset` as it
  * goes.
@@ -21,20 +28,38 @@ export class Reader {
   /** The current position, relative to the start of this reader's range. */
   public offset = 0
 
+  /**
+   * `follow`'s results by position in `view`, shared by every reader made
+   * from the same root reader.
+   */
+  readonly #followed: Map<number, Followed>
+
   constructor(data: Uint8Array)
-  /** @internal Share `view`, reading `length` bytes from `start`. */
-  constructor(view: DataView, start: number, length: number)
-  constructor(data: Uint8Array | DataView, start?: number, length?: number) {
+  /** @internal Share `view` and `followed`, reading `length` bytes from `start`. */
+  constructor(
+    view: DataView,
+    start: number,
+    length: number,
+    followed: Map<number, Followed>,
+  )
+  constructor(
+    data: Uint8Array | DataView,
+    start?: number,
+    length?: number,
+    followed?: Map<number, Followed>,
+  ) {
     // Tell the internal form apart by its arguments rather than with
     // `instanceof DataView`, which fails for views from another realm.
-    if (start !== undefined && length !== undefined) {
+    if (start !== undefined && length !== undefined && followed) {
       this.view = data as DataView
       this.start = start
       this.length = length
+      this.#followed = followed
     } else {
       this.view = asDataView(data)
       this.start = 0
       this.length = data.byteLength
+      this.#followed = new Map()
     }
   }
 
@@ -185,7 +210,25 @@ export class Reader {
    */
   public subtable(offset: number, length = this.length - offset): Reader {
     this.checkRange(offset, length)
-    return new Reader(this.view, this.start + offset, length)
+    return new Reader(this.view, this.start + offset, length, this.#followed)
+  }
+
+  /**
+   * Reads the data at `offset` with `read`, as `read(this.subtable(offset))`
+   * would. The result is cached by where it was read from, so offsets to the
+   * same data, like subtables shared between records, give the same object.
+   */
+  public follow<T>(offset: number, read: (r: Reader) => T): T {
+    const reader = this.subtable(offset)
+    const at = this.start + offset
+    const known = this.#followed.get(at)
+    if (known?.read === read && known.length === reader.length) {
+      return known.value as T
+    }
+
+    const value = read(reader)
+    this.#followed.set(at, { read, length: reader.length, value })
+    return value
   }
 
   public stream(length: number): Reader {

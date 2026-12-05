@@ -42,9 +42,8 @@ describe('getGlyphIndex', () => {
   })
 
   it('skips subtables in formats it cannot read', () => {
-    const raw: CmapSubtable = { format: 6, data: format6(0x41, 9) }
     const font = makeFont([
-      [3, 10, raw],
+      [3, 10, format6],
       [3, 1, bmp],
     ])
     expect(getGlyphIndex(font, 0x41)).toBe(1)
@@ -67,13 +66,20 @@ describe('getGlyphIndex', () => {
   })
 
   it('returns 0 when the font has no usable subtable', () => {
-    const raw: CmapSubtable = { format: 6, data: format6(0x41, 9) }
-    const font = makeFont([[1, 0, raw]])
+    const font = makeFont([[1, 0, format6]])
     expect(getGlyphIndex(font, 0x41)).toBe(0)
   })
 })
 
 // 'A' -> 1.
+// Maps 'A' to glyph 9, but getGlyphIndex only reads formats 4 and 12.
+const format6: CmapSubtable = {
+  format: 6,
+  language: 0,
+  firstCode: 0x41,
+  glyphIdArray: [9],
+}
+
 const bmp: CmapSubtable4 = {
   format: 4,
   language: 0,
@@ -118,13 +124,3 @@ function makeFont(records: [number, number, CmapSubtable][]) {
 }
 
 /** A format 6 subtable mapping a single code point to a glyph. */
-function format6(codePoint: number, glyphId: number) {
-  const data = new Uint8Array(12)
-  const view = new DataView(data.buffer)
-  view.setUint16(0, 6) // format
-  view.setUint16(2, 12) // length
-  view.setUint16(6, codePoint) // firstCode
-  view.setUint16(8, 1) // entryCount
-  view.setUint16(10, glyphId)
-  return data
-}

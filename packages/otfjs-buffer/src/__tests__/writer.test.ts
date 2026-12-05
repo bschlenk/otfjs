@@ -66,6 +66,42 @@ describe('writer.ts', () => {
       ])
     })
 
+    it('shares identical targets of a table', () => {
+      const w = new Writer()
+      w.table(() => {
+        w.offset16(() => w.u16(7))
+        w.offset16(() => w.u16(8))
+        w.offset16(() => w.u16(7))
+      })
+      w.skip(2)
+
+      expect([...w.toBuffer()]).toEqual([
+        ...[0, 6],
+        ...[0, 8],
+        ...[0, 6],
+        ...[0, 7],
+        ...[0, 8],
+        // skipped bytes, zeroed after the dropped copy of 7
+        ...[0, 0],
+      ])
+    })
+
+    it('writes targets with the same key once', () => {
+      const w = new Writer()
+      let writes = 0
+      const write = (w: Writer) => {
+        writes++
+        w.u16(7)
+      }
+      w.table(() => {
+        w.offset16(write, 'a')
+        w.offset16(write, 'a')
+      })
+
+      expect(writes).toBe(1)
+      expect([...w.toBuffer()]).toEqual([0, 4, 0, 4, 0, 7])
+    })
+
     it('throws for 16-bit offsets that overflow', () => {
       const w = new Writer()
       expect(() =>
