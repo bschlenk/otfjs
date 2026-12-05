@@ -1,5 +1,4 @@
 // https://learn.microsoft.com/en-us/typography/opentype/spec/cmap
-// cSpell:ignore segs
 
 import type { TableReader } from '../table-reader.js'
 import type { TableWriter } from '../table-writer.js'
