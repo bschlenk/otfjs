@@ -494,7 +494,7 @@ function genReadLines(fields: Record<string, FieldDef>, indent: string) {
       : `${indent}const ${name} = ${target}`,
     )
   }
-  return lines
+  return mergeSkips(lines)
 }
 
 function genOffsetTargetRead(field: OffsetDef, offset: string) {
@@ -704,7 +704,7 @@ ${genStructWrite(def.fields, '  ', false).join('\n')}
 /** Writes each field of `d`. */
 function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
   const derived = getDerivedFields(fields)
-  return Object.entries(fields).map(([name, field]) => {
+  const lines = Object.entries(fields).map(([name, field]) => {
     if (field.kind === 'reserved') return `${indent}w_.skip(${field.bytes})`
     if (field.kind === 'bytes') return `${indent}w_.buffer(d_.${name})`
     if (field.kind === 'fixed') {
@@ -736,6 +736,7 @@ function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
     }
     return `${indent}w_.${typeToFn(field.type)}(d_.${name})`
   })
+  return mergeSkips(lines)
 }
 
 /** Reserves the offset, and queues its target to be written. */
@@ -994,7 +995,7 @@ function genAdditiveReader(def: AdditiveDef) {
   const baseTier = def.tiers[0]
   const laterTiers = def.tiers.slice(1)
 
-  const baseLines = Object.entries(baseTier.fields).map(([name, field]) => {
+  const baseLines = mapMergingSkips(baseTier.fields, (name, field) => {
     if (field.kind === 'reserved') return `  r_.skip(${field.bytes})`
     if (field.kind === 'fixed') {
       const val = formatValue(field.value)
@@ -1036,7 +1037,7 @@ ${returnFields}
 function genAdditiveReaderTiers(tiers: AdditiveTier[], indent: string): string {
   if (tiers.length === 0) return ''
   const [tier, ...rest] = tiers
-  const fieldLines = Object.entries(tier.fields).map(([name, field]) => {
+  const fieldLines = mapMergingSkips(tier.fields, (name, field) => {
     if (field.kind === 'reserved') return `${indent}  r_.skip(${field.bytes})`
     if (field.kind === 'fixed') {
       const val = formatValue(field.value)
@@ -1067,8 +1068,9 @@ function genAdditiveWriter(def: AdditiveDef) {
     )
   }
 
-  const baseWrites = Object.entries(baseTier.fields).map(
-    ([name, field]) => `  ${genFieldWriteExpr(field, name)}`,
+  const baseWrites = mapMergingSkips(
+    baseTier.fields,
+    (name, field) => `  ${genFieldWriteExpr(field, name)}`,
   )
 
   const nestedIfs = genAdditiveWriterTiers(laterTiers, '  ', def.name)
@@ -1093,8 +1095,9 @@ function genAdditiveWriterTiers(
   const [tier, ...rest] = tiers
   const varName = `d${tier.minVersion}_`
   const castLine = `${indent}  const ${varName} = d_ as ${defName}V${tier.minVersion}`
-  const fieldLines = Object.entries(tier.fields).map(
-    ([name, field]) =>
+  const fieldLines = mapMergingSkips(
+    tier.fields,
+    (name, field) =>
       `${indent}  ${genFieldWriteExpr(field, name, false, varName)}`,
   )
   const inner = genAdditiveWriterTiers(rest, indent + '  ', defName)
@@ -1153,6 +1156,35 @@ ${write}
 }
 
 // ---- Helpers ----------------------------------------------------------------
+
+/** A line that skips bytes: its indent, the reader or writer, and a count. */
+const SKIP = /^(\s*)([rw]_)\.skip\((\d+)\)$/
+
+/** Combines consecutive `skip` calls, like those for adjacent reserved fields. */
+function mergeSkips(lines: string[]): string[] {
+  const merged: string[] = []
+  for (const line of lines) {
+    const skip = SKIP.exec(line)
+    const prev = skip && SKIP.exec(merged.at(-1) ?? '')
+    if (skip && prev?.[1] === skip[1] && prev[2] === skip[2]) {
+      merged[merged.length - 1] =
+        `${skip[1]}${skip[2]}.skip(${Number(prev[3]) + Number(skip[3])})`
+    } else {
+      merged.push(line)
+    }
+  }
+  return merged
+}
+
+/** Maps each field to a line, then merges consecutive skips. */
+function mapMergingSkips(
+  fields: Record<string, FieldDef>,
+  fn: (name: string, field: FieldDef) => string,
+): string[] {
+  return mergeSkips(
+    Object.entries(fields).map(([name, field]) => fn(name, field)),
+  )
+}
 
 function fieldToTs(field: FieldDef | VersionedDef): string {
   if (field.kind === 'reserved') return 'never'

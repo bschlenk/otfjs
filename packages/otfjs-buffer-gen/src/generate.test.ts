@@ -459,8 +459,7 @@ describe('generate', () => {
             }
           }
           case 2: {
-            r_.skip(2)
-            r_.skip(4)
+            r_.skip(6)
             const mappingsOffset = r_.u32()
             const mappings = mappingsOffset ? ((r_: Reader) => r_.array(r_.u32(), readMapping))(r_.subtable(mappingsOffset)) : null
             return {
@@ -490,8 +489,7 @@ describe('generate', () => {
             const start_ = w_.offset
             w_.table(() => {
               w_.u16(d_.format)
-              w_.skip(2)
-              w_.skip(4)
+              w_.skip(6)
               if (d_.mappings === null) {
                 w_.u32(0)
               } else {

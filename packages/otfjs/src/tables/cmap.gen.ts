@@ -154,9 +154,7 @@ export function readCmapSubtable(r_: Reader): CmapSubtable {
       const length = r_.u16()
       const language = r_.u16()
       const segCountX2 = r_.u16()
-      r_.skip(2)
-      r_.skip(2)
-      r_.skip(2)
+      r_.skip(6)
       const endCodes = r_.array(segCountX2 / 2, (r_) => r_.u16())
       r_.skip(2)
       const startCodes = r_.array(segCountX2 / 2, (r_) => r_.u16())
@@ -200,8 +198,7 @@ export function readCmapSubtable(r_: Reader): CmapSubtable {
       }
     }
     case 10: {
-      r_.skip(2)
-      r_.skip(4)
+      r_.skip(6)
       const language = r_.u32()
       const startCharCode = r_.u32()
       const numChars = r_.u32()
@@ -214,8 +211,7 @@ export function readCmapSubtable(r_: Reader): CmapSubtable {
       }
     }
     case 12: {
-      r_.skip(2)
-      r_.skip(4)
+      r_.skip(6)
       const language = r_.u32()
       const numGroups = r_.u32()
       const groups = r_.array(numGroups, readSequentialMapGroup)
@@ -226,8 +222,7 @@ export function readCmapSubtable(r_: Reader): CmapSubtable {
       }
     }
     case 13: {
-      r_.skip(2)
-      r_.skip(4)
+      r_.skip(6)
       const language = r_.u32()
       const numGroups = r_.u32()
       const groups = r_.array(numGroups, readConstantMapGroup)
@@ -313,8 +308,7 @@ export function writeCmapSubtable(w_: Writer, d_: CmapSubtable): void {
     case 8: {
       const start_ = w_.offset
       w_.u16(d_.format)
-      w_.skip(2)
-      w_.skip(4)
+      w_.skip(6)
       w_.u32(d_.language)
       w_.buffer(d_.data)
       const length_ = w_.offset - start_
@@ -324,8 +318,7 @@ export function writeCmapSubtable(w_: Writer, d_: CmapSubtable): void {
     case 10: {
       const start_ = w_.offset
       w_.u16(d_.format)
-      w_.skip(2)
-      w_.skip(4)
+      w_.skip(6)
       w_.u32(d_.language)
       w_.u32(d_.startCharCode)
       w_.u32(d_.glyphIdArray.length)
@@ -337,8 +330,7 @@ export function writeCmapSubtable(w_: Writer, d_: CmapSubtable): void {
     case 12: {
       const start_ = w_.offset
       w_.u16(d_.format)
-      w_.skip(2)
-      w_.skip(4)
+      w_.skip(6)
       w_.u32(d_.language)
       w_.u32(d_.groups.length)
       for (const item of d_.groups) {
@@ -351,8 +343,7 @@ export function writeCmapSubtable(w_: Writer, d_: CmapSubtable): void {
     case 13: {
       const start_ = w_.offset
       w_.u16(d_.format)
-      w_.skip(2)
-      w_.skip(4)
+      w_.skip(6)
       w_.u32(d_.language)
       w_.u32(d_.groups.length)
       for (const item of d_.groups) {
