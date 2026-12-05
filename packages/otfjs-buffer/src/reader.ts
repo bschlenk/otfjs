@@ -2,6 +2,13 @@ import { from2dot14, from16dot16 } from './bit.js'
 import { fromLongDateTime } from './date.js'
 import { asDataView } from './utils.js'
 
+/** What `Reader.follow` read at a position, and how. */
+interface Followed {
+  read: (r: Reader) => unknown
+  length: number
+  value: unknown
+}
+
 /**
  * Reads big-endian values from a range of bytes, advancing `offset` as it
  * goes.
@@ -263,11 +270,4 @@ export class Reader {
       )
     }
   }
-}
-
-/** What `Reader.follow` read at a position, and how. */
-interface Followed {
-  read: (r: Reader) => unknown
-  length: number
-  value: unknown
 }
