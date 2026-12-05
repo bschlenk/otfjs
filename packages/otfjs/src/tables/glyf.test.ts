@@ -101,6 +101,32 @@ describe('writeGlyfTableWithOffsets', () => {
     expect(data[flagsStart] & OVERLAP).toBe(OVERLAP)
     expect(data[flagsStart + 1] & OVERLAP).toBe(0)
   })
+
+  it('sets moreComponents on every component but the last', () => {
+    const MORE = 1 << 5
+    // The first says it's last, and the second says more follow
+    const [first, second] = composite.components
+    const glyph: GlyfComposite = {
+      ...composite,
+      components: [
+        { ...first, flags: new GlyfCompositeFlags(first.flags.value & ~MORE) },
+        { ...second, flags: new GlyfCompositeFlags(second.flags.value | MORE) },
+      ],
+    }
+    expect(roundTrip([glyph])).toEqual([composite])
+    // The caller's flags are left alone
+    expect(glyph.components[0].flags.moreComponents).toBe(false)
+  })
+
+  it('throws for composite instructions no component asks for', () => {
+    const glyph: GlyfComposite = {
+      ...composite,
+      components: [composite.components[0]],
+    }
+    expect(() => writeGlyfTableWithOffsets([glyph])).toThrow(
+      'instructions is only written when components.some((c) => c.flags.weHaveInstructions)',
+    )
+  })
 })
 
 describe('GlyfTableReader', () => {

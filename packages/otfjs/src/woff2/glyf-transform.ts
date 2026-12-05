@@ -1,8 +1,8 @@
 import * as vec from '@bschlenk/vec'
 import { Reader } from '@otfjs/buffer'
 
-import { readGlyfComponent } from '../glyf/glyf.read.js'
 import { emptyGlyf } from '../glyf/glyf.utils.js'
+import { readGlyfComponent } from '../tables/glyf.gen.js'
 import type { Glyf, GlyfComponent, Point } from '../types.js'
 import { high12, highNibble, low12, lowNibble, readBit } from '../utils/bit.js'
 import { assert, EMPTY_U8_ARRAY } from '../utils/utils.js'
