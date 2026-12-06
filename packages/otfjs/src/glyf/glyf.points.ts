@@ -44,7 +44,8 @@ export function writeGlyfPoints(writer: Writer, glyph: GlyfPoints): void {
 
   let lastPoint = vec.ZERO
 
-  for (const [i, point] of glyph.points.entries()) {
+  for (let i = 0; i < glyph.points.length; ++i) {
+    const point = glyph.points[i]
     const flag = new GlyfFlags()
     flag.onCurvePoint = point.onCurve
     // The spec says OVERLAP_SIMPLE should only be set on the first flag
