@@ -2,6 +2,7 @@ import type {
   AdditiveDef,
   AdditiveTier,
   ArrayDef,
+  ArrayElement,
   BytesDef,
   CustomDef,
   FieldDef,
@@ -331,7 +332,8 @@ function mask(width: number) {
  * to the expression writers write.
  *
  * A count is derived only if it's just the name of the field, and from the
- * first array it counts that can't be null.
+ * first array it counts that can't be null. A count of only arrays that can
+ * be null is kept: it may mean more, like CPAL's colors per palette.
  */
 function getDerivedFields(fields: Record<string, FieldDef>) {
   const derived = new Map<string, string>()
@@ -746,6 +748,12 @@ function genArrayReadExpr(field: ArrayDef): string {
     }
     n = countToEnd(size)
   }
+  if (element.kind === 'offset') {
+    // Read the offsets, then follow them from the table they're in
+    const target = genOffsetTargetRead(element, 'o_')
+    const follow = element.nullable ? `o_ ? ${target} : null` : target
+    return `r_.array(${n}, (r_) => r_.${element.type}()).map((o_) => ${follow})`
+  }
   return `r_.array(${n}, ${genArrayElementReader(field)})`
 }
 
@@ -770,6 +778,9 @@ function genArrayElementReader(field: ArrayDef): string {
     return `(r_) => r_.${typeToFn(element.type)}()`
   }
   if (element.kind === 'flags') return `read${element.name}`
+  if (element.kind === 'offset') {
+    throw new Error('Arrays of offsets need a count')
+  }
   return `read${element.name}`
 }
 
@@ -871,6 +882,7 @@ function hasOffsets(fields: Record<string, FieldDef>): boolean {
   return Object.values(fields).some((field) => {
     if (field.kind === 'offset') return true
     if (field.kind === 'struct') return hasOffsets(field.fields)
+    if (field.kind === 'array' && field.element.kind === 'offset') return true
     if (field.kind === 'array' && field.element.kind === 'struct') {
       return hasOffsets(field.element.fields)
     }
@@ -1016,7 +1028,8 @@ function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
   } else {
     write = `{\n${genArrayWrite(target, ref, indent + '  ')}\n${indent}}`
   }
-  return `w_.offset${field.type === 'u16' ? 16 : 32}(() => ${write}${key})`
+  const bits = primitiveSize(field.type) * 8
+  return `w_.offset${bits}((w_) => ${write}${key})`
 }
 
 /**
@@ -1043,6 +1056,14 @@ ${indent}}`
   if (element.kind === 'primitive' && WRITER_ARRAY_TYPES.has(element.type)) {
     return `${indent}w_.array('${element.type}', ${ref})`
   }
+  if (element.kind === 'offset') {
+    const reserve = genOffsetReserve(element, 'item', indent + '  ')
+    const write =
+      element.nullable ?
+        `if (item === null) w_.${element.type}(0)\n${indent}  else ${reserve}`
+      : reserve
+    return `${indent}for (const item of ${ref}) {\n${indent}  ${write}\n${indent}}`
+  }
   return `${indent}for (const item of ${ref}) {\n${indent}  ${genArrayElementWriter(field)}\n${indent}}`
 }
 
@@ -1064,6 +1085,7 @@ function genArrayElementWriter(field: ArrayDef): string {
   if (element.kind === 'flags') {
     return `w_.${typeToFn(element.type)}(item.value)`
   }
+  if (element.kind === 'offset') throw new Error('unreachable: offsets')
   return `write${element.name}(w_, item)`
 }
 
@@ -1509,7 +1531,10 @@ function fieldToTs(field: FieldDef | VersionedDef): string {
   if (field.kind === 'flags') return field.name
   if (field.kind === 'struct') return field.name
   if (field.kind === 'versioned') return field.name
-  if (field.kind === 'array') return `${fieldToTs(field.element)}[]`
+  if (field.kind === 'array') {
+    const element = fieldToTs(field.element)
+    return element.includes(' ') ? `(${element})[]` : `${element}[]`
+  }
   if (field.kind === 'offset') {
     return fieldToTs(field.target) + (field.nullable ? ' | null' : '')
   }
@@ -1554,7 +1579,7 @@ function typeToFn(type: PrimitiveType): string {
 }
 
 /** The size of an array element, or null if it varies. */
-function elementSize(el: PrimitiveDef | FlagsDef | StructDef): number | null {
+function elementSize(el: ArrayElement): number | null {
   if (el.kind !== 'struct') return primitiveSize(el.type)
   let size = 0
   for (const field of Object.values(el.fields)) {

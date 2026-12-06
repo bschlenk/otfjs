@@ -55,6 +55,6 @@ export function readMetaDataMap(r_: Reader): MetaDataMap {
 
 export function writeMetaDataMap(w_: Writer, d_: MetaDataMap): void {
   w_.tag(d_.tag)
-  w_.offset32(() => w_.buffer(d_.data))
+  w_.offset32((w_) => w_.buffer(d_.data))
   w_.u32(d_.data.length)
 }

@@ -54,7 +54,7 @@ export function readEncodingRecord(r_: Reader): EncodingRecord {
 export function writeEncodingRecord(w_: Writer, d_: EncodingRecord): void {
   w_.u16(d_.platformId)
   w_.u16(d_.encodingId)
-  w_.offset32(() => writeCmapSubtable(w_, d_.subtable), d_.subtable)
+  w_.offset32((w_) => writeCmapSubtable(w_, d_.subtable), d_.subtable)
 }
 
 export interface CmapSubtable0 {
@@ -468,7 +468,7 @@ export function writeVariationSelectorRecord(
     w_.u32(0)
   } else {
     const defaultUVS = d_.defaultUVS
-    w_.offset32(() => {
+    w_.offset32((w_) => {
       w_.u32(defaultUVS.length)
       for (const item of defaultUVS) {
         writeUnicodeRange(w_, item)
@@ -479,7 +479,7 @@ export function writeVariationSelectorRecord(
     w_.u32(0)
   } else {
     const nonDefaultUVS = d_.nonDefaultUVS
-    w_.offset32(() => {
+    w_.offset32((w_) => {
       w_.u32(nonDefaultUVS.length)
       for (const item of nonDefaultUVS) {
         writeUVSMapping(w_, item)

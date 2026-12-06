@@ -270,7 +270,7 @@ describe('generate', () => {
 
       export function writeRecord(w_: Writer, d_: Record): void {
         w_.tag(d_.tag)
-        w_.offset32(() => w_.buffer(d_.data))
+        w_.offset32((w_) => w_.buffer(d_.data))
         w_.u32(d_.data.length)
       }
       "
@@ -338,9 +338,9 @@ describe('generate', () => {
             const w_ = new Writer()
             w_.table(() => {
               w_.u16(d_.version)
-              w_.offset16(() => writeChild(w_, d_.child), d_.child)
+              w_.offset16((w_) => writeChild(w_, d_.child), d_.child)
               w_.u16(d_.values.length)
-              w_.offset32(() => {
+              w_.offset32((w_) => {
                 w_.array('u16', d_.values)
               })
               w_.u16(d_.numLabels)
@@ -348,7 +348,7 @@ describe('generate', () => {
                 w_.u32(0)
               } else {
                 const labels = d_.labels
-                w_.offset32(() => {
+                w_.offset32((w_) => {
                   w_.array('u16', labels)
                 })
               }
@@ -378,7 +378,7 @@ describe('generate', () => {
 
       export function writeChild(w_: Writer, d_: Child): void {
         w_.u16(d_.value)
-        w_.offset16(() => w_.buffer(d_.grandchild))
+        w_.offset16((w_) => w_.buffer(d_.grandchild))
       }
       "
     `)
@@ -426,7 +426,7 @@ describe('generate', () => {
       export function writeTable(d_: Table): Uint8Array {
         const w_ = new Writer()
         w_.table(() => {
-          w_.offset32(() => writeSubtable(w_, d_.subtable), d_.subtable)
+          w_.offset32((w_) => writeSubtable(w_, d_.subtable), d_.subtable)
         })
         return w_.toBuffer()
       }
@@ -494,7 +494,7 @@ describe('generate', () => {
                 w_.u32(0)
               } else {
                 const mappings = d_.mappings
-                w_.offset32(() => {
+                w_.offset32((w_) => {
                   w_.u32(mappings.length)
                   for (const item of mappings) {
                     writeMapping(w_, item)
@@ -610,7 +610,7 @@ describe('generate', () => {
             w_.u16(0)
           } else {
             const w = d_.w
-            w_.offset16(() => {
+            w_.offset16((w_) => {
               w_.array('u8', w)
             })
           }
