@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { from2dot14, from16dot16, to2dot14 } from '../bit.js'
+import { from2dot14, from16dot16, to2dot14, to16dot16 } from '../bit.js'
 
 describe('bit', () => {
   describe('to2dot14()', () => {
@@ -72,6 +72,19 @@ describe('bit', () => {
         expect(from16dot16(val)).toBeCloseTo(expected, 6)
       })
     }
+  })
+
+  describe('to16dot16()', () => {
+    it('round trips with from16dot16', () => {
+      for (const val of [0, 1, -1, 0.5, -0.25, 1.5, 32767.5, -32768]) {
+        expect(from16dot16(to16dot16(val))).toBe(val)
+      }
+    })
+
+    it('clamps values past the range', () => {
+      expect(to16dot16(40000)).toBe(0x7fffffff)
+      expect(to16dot16(-40000)).toBe(-0x80000000)
+    })
   })
 })
 

@@ -1552,7 +1552,7 @@ function fieldToTs(field: FieldDef | VersionedDef): string {
 function innerType(field: FieldDef | VersionedDef): FieldDef | VersionedDef {
   if (field.kind === 'offset') return innerType(field.target)
   if (field.kind === 'when') return innerType(field.field)
-  if (field.kind === 'array') return field.element
+  if (field.kind === 'array') return innerType(field.element)
   return field
 }
 

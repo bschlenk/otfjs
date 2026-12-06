@@ -1,4 +1,4 @@
-import { to2dot14 } from './bit.js'
+import { to2dot14, to16dot16 } from './bit.js'
 import { toLongDateTime } from './date.js'
 import {
   assert,
@@ -135,6 +135,10 @@ export class Writer {
   public f2dot14(val: number) {
     assert(val >= -2 && val < 2, 'f2dot14 must be between -2 and 2')
     this.u16(to2dot14(val))
+  }
+
+  public f16dot16(val: number) {
+    this.i32(to16dot16(val))
   }
 
   public date(date: Date) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { generate } from './generate.js'
-import { s } from './schema.js'
+import { s, type StructDef } from './schema.js'
 
 describe('generate', () => {
   it('passes args to the reader and reads arrays counted by them', () => {
@@ -915,6 +915,81 @@ describe('generate', () => {
         writeBody(w_, d_.body)
 
         return w_.toBuffer()
+      }
+      "
+    `)
+  })
+
+  it('follows 24-bit offsets, arrays of offsets, and recursive targets', () => {
+    const Node: StructDef = s.struct('Node', {
+      value: s.u8(),
+      next: s.offset24(() => Node, { nullable: true }),
+    })
+    const List = s.struct('List', {
+      count: s.u16(),
+      nodes: s.array('count', s.offset32(Node)),
+      maybe: s.array('count', s.offset16(Node, { nullable: true })),
+    })
+    expect(gen({ List })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export interface List {
+        nodes: Node[]
+        maybe: (Node | null)[]
+      }
+
+      export function readList(r_: Reader): List {
+        const count = r_.u16()
+        const nodes = r_.array(count, (r_) => r_.u32()).map((o_) => r_.follow(o_, readNode))
+        const maybe = r_.array(count, (r_) => r_.u16()).map((o_) => o_ ? r_.follow(o_, readNode) : null)
+
+        return {
+          nodes,
+          maybe,
+        }
+      }
+
+      export function writeList(d_: List): Uint8Array {
+        const w_ = new Writer()
+        w_.table(() => {
+          w_.u16(d_.nodes.length)
+          for (const item of d_.nodes) {
+            w_.offset32((w_) => writeNode(w_, item), item)
+          }
+          for (const item of d_.maybe) {
+            if (item === null) w_.u16(0)
+            else w_.offset16((w_) => writeNode(w_, item), item)
+          }
+        })
+        return w_.toBuffer()
+      }
+
+      export interface Node {
+        value: number
+        next: Node | null
+      }
+
+      export function readNode(r_: Reader): Node {
+        const value = r_.u8()
+        const nextOffset = r_.u24()
+        const next = nextOffset ? r_.follow(nextOffset, readNode) : null
+
+        return {
+          value,
+          next,
+        }
+      }
+
+      export function writeNode(w_: Writer, d_: Node): void {
+        w_.u8(d_.value)
+        if (d_.next === null) {
+          w_.u24(0)
+        } else {
+          const next = d_.next
+          w_.offset24((w_) => writeNode(w_, next), next)
+        }
       }
       "
     `)
