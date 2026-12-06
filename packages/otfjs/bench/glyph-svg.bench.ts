@@ -16,6 +16,7 @@ import { resolve } from 'node:path'
 
 import { bench, describe } from 'vitest'
 
+import { getColorGlyph } from '../src/fns/get-color-glyph.js'
 import { Font } from '../src/font.js'
 import { glyphToColorSvg, glyphToSvgPath } from '../src/svg.js'
 
@@ -72,8 +73,7 @@ for (const name of FONTS) {
       'colr',
       () => {
         const font = new Font(data)
-        const colr = font.getTable('COLR')
-        for (let i = 0; i < font.numGlyphs; ++i) colr.colorGlyph(i)
+        for (let i = 0; i < font.numGlyphs; ++i) getColorGlyph(font, i)
       },
       OPTIONS,
     )

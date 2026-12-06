@@ -2,20 +2,15 @@ import * as mat from '@bschlenk/mat'
 import * as vec from '@bschlenk/vec'
 
 import { rgbaToCss } from './color.js'
-import { Extend } from './enums.js'
+import { ColorRecordType, CompositeMode, Extend } from './enums.js'
+import { getColorGlyph } from './fns/get-color-glyph.js'
 import { getGlyph } from './fns/get-glyph.js'
 import { getPalettes } from './fns/get-palettes.js'
 import type { FontHandle } from './font-handle.js'
 import { walkGlyphPath } from './glyph/glyph.path.js'
 import { SvgPathBuilder } from './path-builder.js'
-import {
-  type ColorLayer,
-  ColorRecordType,
-  CompositeMode,
-} from './tables/colr.js'
-import { ColrTableReader } from './tables/colr.js'
 import { HeadTableReader } from './tables/head.js'
-import type { Glyph, GlyphOutline } from './types.js'
+import type { ColorLayer, Glyph, GlyphOutline } from './types.js'
 
 // The gradient coords of a color glyph are always relative to the em square
 const gradientUnits = 'userSpaceOnUse'
@@ -56,8 +51,7 @@ export function glyphToColorSvg(
   font: FontHandle,
   paletteIdx: number,
 ): { paths: Node[]; defs: Node[] } {
-  const colr = font.readTableOrNull(ColrTableReader)
-  const tree = colr?.colorGlyph(glyph.id)
+  const tree = getColorGlyph(font, glyph.id)
   const defs: Node[] = []
 
   if (!tree) {

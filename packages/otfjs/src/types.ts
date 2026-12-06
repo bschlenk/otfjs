@@ -1,7 +1,8 @@
 import type { Matrix } from '@bschlenk/mat'
 import type { Vector } from '@bschlenk/vec'
 
-import type { Extend } from './enums.js'
+import type { ColorRecordType, CompositeMode, Extend } from './enums.js'
+import type { ColorStop } from './tables/colr.gen.js'
 import type { GlyfSimple } from './tables/glyf.gen.js'
 
 export type { GlyfPoints } from './glyf/glyf.points.js'
@@ -90,4 +91,48 @@ export interface ColorVisitor {
   paintGlyph(glyphId: number): void
   enterTransform(matrix: Matrix): void
   exitTransform(): void
+}
+
+/**
+ * A node of a color glyph's tree, from `getColorGlyph`: a fill, a glyph
+ * clipping its children, a transform of its children, or a composite.
+ */
+export type ColorLayer =
+  | ColorLayerBase<ColorRecordType.SOLID>
+  | ColorLayerBase<ColorRecordType.LINEAR_GRADIENT>
+  | ColorLayerBase<ColorRecordType.RADIAL_GRADIENT>
+  | ColorLayerBase<ColorRecordType.GLYPH>
+  | ColorLayerBase<ColorRecordType.TRANSFORM>
+  | ColorLayerBase<ColorRecordType.COMPOSITE>
+
+export interface ColorLayerBase<T extends ColorRecordType> {
+  format: T
+  props: ColorRecordPropsMap[T]
+  children: ColorLayer[]
+}
+
+export interface ColorRecordPropsMap {
+  [ColorRecordType.SOLID]: { paletteIndex: number; alpha: number }
+  [ColorRecordType.LINEAR_GRADIENT]: {
+    p0: Vector
+    p1: Vector
+    p2: Vector
+    extend: Extend
+    stops: ColorStop[]
+  }
+  [ColorRecordType.RADIAL_GRADIENT]: {
+    p0: Vector
+    p1: Vector
+    r0: number
+    r1: number
+    extend: Extend
+    stops: ColorStop[]
+  }
+  [ColorRecordType.GLYPH]: { glyphId: number }
+  [ColorRecordType.TRANSFORM]: { matrix: Matrix }
+  [ColorRecordType.COMPOSITE]: {
+    mode: CompositeMode
+    src: ColorLayer[]
+    dest: ColorLayer[]
+  }
 }
