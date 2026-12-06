@@ -4,7 +4,6 @@
 // functions for them.
 // https://learn.microsoft.com/en-us/typography/opentype/spec/glyf#simple-glyph-description
 
-import * as vec from '@bschlenk/vec'
 import type { Reader, Writer } from '@otfjs/buffer'
 
 import { GlyfFlags } from '../tables/glyf.gen.js'
@@ -14,11 +13,6 @@ export interface GlyfPoints {
   points: Point[]
   /** Whether contours may overlap, from the first point's flags. */
   contoursOverlap: boolean
-}
-
-interface FlagRun {
-  flags: GlyfFlags
-  repeat: number
 }
 
 export function readGlyfPoints(
@@ -37,82 +31,66 @@ export function readGlyfPoints(
   }
 }
 
+/**
+ * Writes each point's flags, then its x and y deltas. Allocates only the
+ * flag bytes: the flags say how each delta is stored, so the coordinates
+ * are written in later passes over the points.
+ */
 export function writeGlyfPoints(writer: Writer, glyph: GlyfPoints): void {
-  const flagsArray: GlyfFlags[] = []
-  const xCoordinates: number[] = []
-  const yCoordinates: number[] = []
+  const { points } = glyph
+  const count = points.length
+  const flags = new Uint8Array(count)
+  const flag = new GlyfFlags()
 
-  let lastPoint = vec.ZERO
-
-  for (let i = 0; i < glyph.points.length; ++i) {
-    const point = glyph.points[i]
-    const flag = new GlyfFlags()
-    flag.onCurvePoint = point.onCurve
+  let lastX = 0
+  let lastY = 0
+  for (let i = 0; i < count; ++i) {
+    const { x, y, onCurve } = points[i]
+    flag.value = 0
+    flag.onCurvePoint = onCurve
     // The spec says OVERLAP_SIMPLE should only be set on the first flag
     flag.contoursOverlap = i === 0 && glyph.contoursOverlap
 
-    const { x, y } = vec.subtract(point, lastPoint)
-
-    if (x === 0) {
+    const dx = x - lastX
+    if (dx === 0) {
       flag.xIsSameOrPositiveXShortVector = true
-    } else {
-      const smallX = Math.abs(x)
-      if (smallX < 256) {
-        flag.xShortVector = true
-        flag.xIsSameOrPositiveXShortVector = x >= 0
-        xCoordinates.push(smallX)
-      } else {
-        xCoordinates.push(x)
-      }
+    } else if (Math.abs(dx) < 256) {
+      flag.xShortVector = true
+      flag.xIsSameOrPositiveXShortVector = dx > 0
     }
 
-    if (y === 0) {
+    const dy = y - lastY
+    if (dy === 0) {
       flag.yIsSameOrPositiveYShortVector = true
-    } else {
-      const smallY = Math.abs(y)
-      if (smallY < 256) {
-        flag.yShortVector = true
-        flag.yIsSameOrPositiveYShortVector = y >= 0
-        yCoordinates.push(smallY)
-      } else {
-        yCoordinates.push(y)
-      }
+    } else if (Math.abs(dy) < 256) {
+      flag.yShortVector = true
+      flag.yIsSameOrPositiveYShortVector = dy > 0
     }
 
-    flagsArray.push(flag)
-
-    lastPoint = point
+    flags[i] = flag.value
+    lastX = x
+    lastY = y
   }
 
-  const flagRuns: FlagRun[] = []
+  writeFlags(writer, flags)
 
-  for (const flags of flagsArray) {
-    const lastRun = flagRuns[flagRuns.length - 1]
-
-    // the repeat count is a single byte, so start a new run after 255
-    if (lastRun?.flags.value === flags.value && lastRun.repeat < 255) {
-      lastRun.repeat++
-    } else {
-      flagRuns.push({ flags, repeat: 0 })
-    }
+  let last = 0
+  for (let i = 0; i < count; ++i) {
+    flag.value = flags[i]
+    const { x } = points[i]
+    if (flag.xShortVector) writer.u8(Math.abs(x - last))
+    else if (!flag.xIsSameOrPositiveXShortVector) writer.i16(x - last)
+    last = x
   }
 
-  for (const { flags, repeat } of flagRuns) {
-    if (repeat) flags.repeat = true
-    writer.u8(flags.value)
-    if (repeat) writer.u8(repeat)
+  last = 0
+  for (let i = 0; i < count; ++i) {
+    flag.value = flags[i]
+    const { y } = points[i]
+    if (flag.yShortVector) writer.u8(Math.abs(y - last))
+    else if (!flag.yIsSameOrPositiveYShortVector) writer.i16(y - last)
+    last = y
   }
-
-  const writeCoord = (val: number) => {
-    if (val < 0 || val > 255) {
-      writer.i16(val)
-    } else {
-      writer.u8(val)
-    }
-  }
-
-  xCoordinates.forEach(writeCoord)
-  yCoordinates.forEach(writeCoord)
 }
 
 /**
@@ -175,4 +153,24 @@ function readPoints(flags: Uint8Array, view: Reader) {
   }
 
   return points
+}
+
+/** Writes flag bytes, storing runs of the same flag as one with a repeat. */
+function writeFlags(writer: Writer, flags: Uint8Array) {
+  const flag = new GlyfFlags()
+
+  for (let i = 0; i < flags.length;) {
+    let end = i + 1
+    // the repeat count is a single byte, so start a new run after 255
+    while (end < flags.length && flags[end] === flags[i] && end - i <= 255) {
+      ++end
+    }
+
+    const repeat = end - i - 1
+    flag.value = flags[i]
+    flag.repeat = repeat > 0
+    writer.u8(flag.value)
+    if (repeat) writer.u8(repeat)
+    i = end
+  }
 }
