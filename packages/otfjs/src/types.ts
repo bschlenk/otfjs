@@ -2,38 +2,21 @@ import type { Matrix } from '@bschlenk/mat'
 import type { Vector } from '@bschlenk/vec'
 
 import type { Extend } from './enums.js'
-import type { GlyfCompositeFlags } from './tables/glyf.gen.js'
+import type { GlyfSimple } from './tables/glyf.gen.js'
+
+export type { GlyfPoints } from './glyf/glyf.points.js'
+export type {
+  Glyf,
+  GlyfComponent,
+  GlyfComposite,
+  GlyfSimple,
+} from './tables/glyf.gen.js'
 
 export interface GlyphBounds {
   xMin: number
   yMin: number
   xMax: number
   yMax: number
-}
-
-interface GlyfBase<T extends string> extends GlyphBounds {
-  type: T
-  instructions: Uint8Array
-}
-
-export interface GlyfSimple extends GlyfBase<'simple'> {
-  endPtsOfContours: number[]
-  points: Point[]
-  contoursOverlap: boolean
-}
-
-export interface GlyfComposite extends GlyfBase<'composite'> {
-  components: GlyfComponent[]
-}
-
-export type Glyf = GlyfSimple | GlyfComposite
-
-export interface GlyfComponent {
-  flags: GlyfCompositeFlags
-  glyphIndex: number
-  arg1: number
-  arg2: number
-  extra: number[]
 }
 
 export interface Point {

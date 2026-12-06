@@ -111,5 +111,16 @@ describe('reader.ts', () => {
       expect([...sub.u8Array()]).toEqual([3, 4])
       expect(sub.remaining).toBe(0)
     })
+
+    it('reads elements while the last one says more follow', () => {
+      // Each element is a "more" byte and a value; the third says it's last
+      const reader = new Reader(new Uint8Array([1, 10, 1, 20, 0, 30, 1, 40]))
+      const items = reader.arrayWhile(
+        (r) => ({ more: r.u8() === 1, value: r.u8() }),
+        (item) => item.more,
+      )
+      expect(items.map((item) => item.value)).toEqual([10, 20, 30])
+      expect(reader.remaining).toBe(2)
+    })
   })
 })

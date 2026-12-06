@@ -185,6 +185,24 @@ export class Reader {
     return arr
   }
 
+  /**
+   * Reads elements with `fn` for as long as `more` is true of the element
+   * just read, like glyf's composite components, which each say whether
+   * another follows. Reads at least one.
+   */
+  public arrayWhile<T>(
+    fn: (view: Reader) => T,
+    more: (item: T) => boolean,
+  ): T[] {
+    const arr: T[] = []
+    let item: T
+    do {
+      item = fn(this)
+      arr.push(item)
+    } while (more(item))
+    return arr
+  }
+
   /** Reads `length` bytes, or all the bytes that are left. */
   public u8Array(length = this.remaining): Uint8Array {
     const arr = this.bytes(this.offset, length)

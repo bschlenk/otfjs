@@ -49,8 +49,11 @@ export interface ToEnd {
 
 export interface BytesDef {
   kind: 'bytes'
-  /** A fixed count, an expression like an array count, or `s.toEnd`. */
-  count: number | string | ToEnd
+  /**
+   * A fixed count, an expression like an array count, `s.toEnd`, or
+   * `s.leadingCount(type)`.
+   */
+  count: number | string | ToEnd | LeadingCount
   doc?: string
 }
 
@@ -78,6 +81,71 @@ export interface ComputedDef {
   kind: 'computed'
   type: PrimitiveType
   expr: string
+}
+
+/**
+ * An array count for elements that each say whether another follows, like
+ * glyf's composite components: elements are read while the last one has
+ * `flag` set in its flags field `field`. Writers set the flag on every
+ * element but the last, and clear it on the last.
+ */
+export interface WhileFlag {
+  kind: 'whileFlag'
+  field: string
+  flag: string
+}
+
+/**
+ * A field read and written by hand-written functions, for what the schema
+ * can't describe, like glyf's point coordinates. The type `name`, and the
+ * functions `read${name}` and `write${name}`, are imported from `from`, a
+ * path relative to the generated file.
+ *
+ * The reader is called as `read${name}(r_, ...args)`, and the writer as
+ * `write${name}(w_, value)`.
+ */
+export interface CustomDef {
+  kind: 'custom'
+  name: string
+  from: string
+  /**
+   * Expressions passed to the reader after the `Reader`. Like array counts,
+   * they can use earlier fields and args by name.
+   */
+  args: string[]
+  /**
+   * Whether the type's fields are part of the struct, rather than kept
+   * under the field's name. The struct's interface extends the type, the
+   * reader spreads what it returns into the struct, and the writer is given
+   * the whole struct.
+   */
+  spread: boolean
+  doc?: string
+}
+
+/**
+ * An array or bytes present only when `cond` is true. `cond` is a
+ * JavaScript expression in which `$name` is the struct's field `name`,
+ * which must come before this one. When it's false, readers give an empty
+ * array or bytes, and writers write nothing, and throw if it isn't empty.
+ */
+export interface WhenDef {
+  kind: 'when'
+  cond: string
+  field: ArrayDef | BytesDef
+}
+
+/**
+ * A field whose type depends on earlier fields, like glyf's component
+ * arguments, which are bytes or words, signed or not, depending on flags.
+ * The first case whose condition is true gives the type, or `otherwise`
+ * if none is. Conditions are like `s.when`'s.
+ */
+export interface SelectDef {
+  kind: 'select'
+  cases: [cond: string, type: PrimitiveDef][]
+  otherwise: PrimitiveDef
+  doc?: string
 }
 
 /**
@@ -135,9 +203,14 @@ export interface ArrayDef {
    * interface, and writers write the array's length in its place. Fields an
    * expression refers to are kept, and written as given.
    *
-   * `s.leadingCount(type)` reads the count just before the elements.
+   * Expressions can also use the flags of a flags field, and the
+   * conditional operator: `'flags.scaled ? 1 : 0'`.
+   *
+   * `s.leadingCount(type)` reads the count just before the elements, and
+   * `s.whileFlag(field, flag)` reads elements until one doesn't have the
+   * flag set.
    */
-  count: string | ToEnd | LeadingCount
+  count: string | ToEnd | LeadingCount | WhileFlag
   element: PrimitiveDef | FlagsDef | StructDef
 }
 
@@ -167,6 +240,12 @@ export interface OffsetDef {
   doc?: string
 }
 
+export interface CustomOptions {
+  args?: string[]
+  spread?: boolean
+  doc?: string
+}
+
 export interface OffsetOptions {
   nullable?: boolean
   length?: string
@@ -183,6 +262,44 @@ export interface WholeDef {
   name: string
   field: ArrayDef | BytesDef
   doc?: string
+}
+
+export interface MatchVariant {
+  /** The value of the interface's `type` field for this variant. */
+  tag: string
+  /** When to read this variant, a condition on the leading field. */
+  when: string
+  /** The leading field's value, an expression over the variant's fields. */
+  write: string
+  struct: StructDef
+}
+
+/**
+ * Structs that share a leading field, whose value picks which struct
+ * follows, but by conditions rather than exact values, like glyf's
+ * `numberOfContours`, which is negative for composite glyphs. Writers
+ * derive the leading field, so it isn't kept; a `type` field holding the
+ * variant's tag tells the variants apart instead.
+ *
+ * Variants' fields can use the leading field in counts. The writer writes
+ * into the parent's writer, as `write${name}(w_, d_)`, since these are
+ * usually records in a larger table.
+ */
+export interface MatchDef {
+  kind: 'match'
+  name: string
+  /** The name of the leading field. */
+  field: string
+  type: PrimitiveType
+  variants: MatchVariant[]
+}
+
+export interface MatchVariantOptions {
+  /** A condition on the leading field, as `$name`. */
+  when: string
+  /** The leading field's value, an expression over the variant's fields. */
+  write: string
+  struct: StructDef
 }
 
 export interface AdditiveTier {
@@ -208,6 +325,9 @@ export type FieldDef =
   | OffsetDef
   | LengthDef
   | ComputedDef
+  | CustomDef
+  | WhenDef
+  | SelectDef
 
 function prim(type: PrimitiveType) {
   return (doc?: string): PrimitiveDef => ({ kind: 'primitive', type, doc })
@@ -246,7 +366,44 @@ export const s = {
     return { kind: 'computed', type: type.type, expr }
   },
 
-  bytes(count: number | string | ToEnd, doc?: string): BytesDef {
+  /**
+   * An array count: elements are read while the last one read has `flag`
+   * set in its flags field `field`. Writers derive the flag.
+   */
+  whileFlag(field: string, flag: string): WhileFlag {
+    return { kind: 'whileFlag', field, flag }
+  },
+
+  /**
+   * A field read and written by `read${name}` and `write${name}`, imported
+   * with the type `name` from `from`. See `CustomDef`.
+   */
+  custom(
+    name: string,
+    from: string,
+    { args = [], spread = false, doc }: CustomOptions = {},
+  ): CustomDef {
+    return { kind: 'custom', name, from, args, spread, doc }
+  },
+
+  /** A field present only when `cond` is true. See `WhenDef`. */
+  when(cond: string, field: ArrayDef | BytesDef): WhenDef {
+    return { kind: 'when', cond, field }
+  },
+
+  /**
+   * A field whose type is the first of `cases` whose condition is true, or
+   * `otherwise`. See `SelectDef`.
+   */
+  select(
+    cases: Record<string, PrimitiveDef>,
+    otherwise: PrimitiveDef,
+    doc?: string,
+  ): SelectDef {
+    return { kind: 'select', cases: Object.entries(cases), otherwise, doc }
+  },
+
+  bytes(count: number | string | ToEnd | LeadingCount, doc?: string): BytesDef {
     return { kind: 'bytes', count, doc }
   },
 
@@ -295,7 +452,7 @@ export const s = {
   },
 
   array(
-    count: string | ToEnd | LeadingCount,
+    count: string | ToEnd | LeadingCount | WhileFlag,
     element: PrimitiveDef | FlagsDef | StructDef,
   ): ArrayDef {
     return { kind: 'array', count, element }
@@ -328,6 +485,25 @@ export const s = {
     variants: Record<number, StructDef>,
   ): VersionedDef {
     return versioned('format', name, type, variants)
+  },
+
+  /**
+   * Like `format`, dispatching on the leading field `field` by conditions.
+   * Variants are keyed by their tag. See `MatchDef`.
+   */
+  match(
+    name: string,
+    field: string,
+    type: PrimitiveDef,
+    variants: Record<string, MatchVariantOptions>,
+  ): MatchDef {
+    return {
+      kind: 'match',
+      name,
+      field,
+      type: type.type,
+      variants: Object.entries(variants).map(([tag, v]) => ({ tag, ...v })),
+    }
   },
 
   additive(

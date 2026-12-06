@@ -1,6 +1,12 @@
 // This file is auto-generated from src/tables/schema/glyf.ts.
 // Run `pnpm generate` to regenerate. Do not edit manually.
-import { type Reader } from '@otfjs/buffer'
+import { type Reader, type Writer } from '@otfjs/buffer'
+
+import {
+  type GlyfPoints,
+  readGlyfPoints,
+  writeGlyfPoints,
+} from '../glyf/glyf.points.js'
 
 export class GlyfCompositeFlags {
   value: number
@@ -207,4 +213,177 @@ export class GlyfFlags {
 
 export function readGlyfFlags(r_: Reader): GlyfFlags {
   return new GlyfFlags(r_.u8())
+}
+
+export interface GlyfSimple extends GlyfPoints {
+  type: 'simple'
+  xMin: number
+  yMin: number
+  xMax: number
+  yMax: number
+  endPtsOfContours: number[]
+  instructions: Uint8Array
+}
+
+export interface GlyfComposite {
+  type: 'composite'
+  xMin: number
+  yMin: number
+  xMax: number
+  yMax: number
+  components: GlyfComponent[]
+  instructions: Uint8Array
+}
+
+export type Glyf = GlyfSimple | GlyfComposite
+
+export function readGlyf(r_: Reader): Glyf {
+  const numberOfContours = r_.i16()
+  if (numberOfContours >= 0) {
+    const xMin = r_.i16()
+    const yMin = r_.i16()
+    const xMax = r_.i16()
+    const yMax = r_.i16()
+    const endPtsOfContours = r_.array(numberOfContours, (r_) => r_.u16())
+    const instructions = r_.u8Array(r_.u16())
+    const pointData = readGlyfPoints(r_, endPtsOfContours)
+    return {
+      type: 'simple',
+      xMin,
+      yMin,
+      xMax,
+      yMax,
+      endPtsOfContours,
+      instructions,
+      ...pointData,
+    }
+  }
+  if (numberOfContours < 0) {
+    const xMin = r_.i16()
+    const yMin = r_.i16()
+    const xMax = r_.i16()
+    const yMax = r_.i16()
+    const components = r_.arrayWhile(
+      readGlyfComponent,
+      (item) => item.flags.moreComponents,
+    )
+    const instructions =
+      components.some((c) => c.flags.weHaveInstructions) ?
+        r_.u8Array(r_.u16())
+      : new Uint8Array()
+    return {
+      type: 'composite',
+      xMin,
+      yMin,
+      xMax,
+      yMax,
+      components,
+      instructions,
+    }
+  }
+  throw new Error(`Unknown Glyf numberOfContours: ${numberOfContours}`)
+}
+
+export function writeGlyf(w_: Writer, d_: Glyf): void {
+  switch (d_.type) {
+    case 'simple': {
+      w_.i16(d_.endPtsOfContours.length)
+      w_.i16(d_.xMin)
+      w_.i16(d_.yMin)
+      w_.i16(d_.xMax)
+      w_.i16(d_.yMax)
+      w_.array('u16', d_.endPtsOfContours)
+      w_.u16(d_.instructions.length)
+      w_.buffer(d_.instructions)
+      writeGlyfPoints(w_, d_)
+      return
+    }
+    case 'composite': {
+      w_.i16(-1)
+      w_.i16(d_.xMin)
+      w_.i16(d_.yMin)
+      w_.i16(d_.xMax)
+      w_.i16(d_.yMax)
+      for (let i = 0; i < d_.components.length; ++i) {
+        writeGlyfComponent(w_, d_.components[i], i < d_.components.length - 1)
+      }
+      if (d_.components.some((c) => c.flags.weHaveInstructions)) {
+        w_.u16(d_.instructions.length)
+        w_.buffer(d_.instructions)
+      } else if (d_.instructions.length) {
+        throw new Error(
+          'instructions is only written when components.some((c) => c.flags.weHaveInstructions)',
+        )
+      }
+      return
+    }
+    default:
+      throw new Error(`Unknown Glyf type`)
+  }
+}
+
+export interface GlyfComponent {
+  flags: GlyfCompositeFlags
+  glyphIndex: number
+  arg1: number
+  arg2: number
+  extra: number[]
+}
+
+export function readGlyfComponent(r_: Reader): GlyfComponent {
+  const flags = readGlyfCompositeFlags(r_)
+  const glyphIndex = r_.u16()
+  const arg1 =
+    flags.arg1And2AreWords && flags.argsAreXYValues ? r_.i16()
+    : flags.arg1And2AreWords ? r_.u16()
+    : flags.argsAreXYValues ? r_.i8()
+    : r_.u8()
+  const arg2 =
+    flags.arg1And2AreWords && flags.argsAreXYValues ? r_.i16()
+    : flags.arg1And2AreWords ? r_.u16()
+    : flags.argsAreXYValues ? r_.i8()
+    : r_.u8()
+  const extra = r_.array(
+    flags.weHaveAScale ? 1
+    : flags.weHaveAnXAndYScale ? 2
+    : flags.weHaveATwoByTwo ? 4
+    : 0,
+    (r_) => r_.f2dot14(),
+  )
+
+  return {
+    flags,
+    glyphIndex,
+    arg1,
+    arg2,
+    extra,
+  }
+}
+
+export function writeGlyfComponent(
+  w_: Writer,
+  d_: GlyfComponent,
+  more_: boolean,
+): void {
+  w_.u16(more_ ? d_.flags.value | 0x20 : d_.flags.value & ~0x20)
+  w_.u16(d_.glyphIndex)
+  if (d_.flags.arg1And2AreWords && d_.flags.argsAreXYValues) {
+    w_.i16(d_.arg1)
+  } else if (d_.flags.arg1And2AreWords) {
+    w_.u16(d_.arg1)
+  } else if (d_.flags.argsAreXYValues) {
+    w_.i8(d_.arg1)
+  } else {
+    w_.u8(d_.arg1)
+  }
+  if (d_.flags.arg1And2AreWords && d_.flags.argsAreXYValues) {
+    w_.i16(d_.arg2)
+  } else if (d_.flags.arg1And2AreWords) {
+    w_.u16(d_.arg2)
+  } else if (d_.flags.argsAreXYValues) {
+    w_.i8(d_.arg2)
+  } else {
+    w_.u8(d_.arg2)
+  }
+  w_.array('f2dot14', d_.extra)
 }

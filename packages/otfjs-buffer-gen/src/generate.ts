@@ -3,16 +3,30 @@ import type {
   AdditiveTier,
   ArrayDef,
   BytesDef,
+  CustomDef,
   FieldDef,
   FlagsDef,
+  MatchDef,
   OffsetDef,
   PrimitiveDef,
   PrimitiveType,
+  SelectDef,
   StructDef,
   VersionedDef,
   VersionedVariant,
+  WhenDef,
+  WhileFlag,
   WholeDef,
 } from './schema.js'
+
+/**
+ * For a struct read with `s.whileFlag`: its writer takes a `more_`
+ * argument, and sets or clears `bit` of its flags field `field` from it.
+ */
+interface MoreFlag {
+  field: string
+  bit: number
+}
 
 /**
  * Generates the TypeScript for one schema module: interfaces, readers and
@@ -28,6 +42,7 @@ export function generate(
   const versionedDefs: VersionedDef[] = []
   const additiveDefs: AdditiveDef[] = []
   const wholeDefs: WholeDef[] = []
+  const matchDefs: MatchDef[] = []
   const seen = new Set<string>()
 
   for (const value of Object.values(module)) {
@@ -37,6 +52,7 @@ export function generate(
     else if (value.kind === 'struct') structDefs.push(value)
     else if (value.kind === 'versioned') versionedDefs.push(value)
     else if (value.kind === 'additive') additiveDefs.push(value)
+    else if (value.kind === 'match') matchDefs.push(value)
     else wholeDefs.push(value)
   }
 
@@ -46,8 +62,17 @@ export function generate(
   // and after the structs that use them.
   const nested: (StructDef | VersionedDef)[] = []
   const nestedNames = new Set<string>()
+  // Structs read with s.whileFlag, whose writers derive the flag
+  const moreFlags = new Map<string, MoreFlag>()
   const visit = (fields: Record<string, FieldDef>) => {
     for (const field of Object.values(fields)) {
+      const array = field.kind === 'when' ? field.field : field
+      if (array.kind === 'array' && isWhileFlag(array.count)) {
+        moreFlags.set(
+          (array.element as StructDef).name,
+          getMoreFlag(array.element, array.count),
+        )
+      }
       const type = innerType(field)
       if (type.kind === 'flags' && !seen.has(type.name)) {
         seen.add(type.name)
@@ -71,6 +96,9 @@ export function generate(
     for (const tier of def.tiers) visit(tier.fields)
   }
   for (const def of wholeDefs) visit({ [def.name]: def.field })
+  for (const def of matchDefs) {
+    for (const variant of def.variants) visit(variant.struct.fields)
+  }
 
   const topLevelStructs = structDefs.filter((d) => !nestedNames.has(d.name))
   const topLevelVersioned = versionedDefs.filter(
@@ -82,7 +110,8 @@ export function generate(
     structDefs.length === 0 &&
     versionedDefs.length === 0 &&
     additiveDefs.length === 0 &&
-    wholeDefs.length === 0
+    wholeDefs.length === 0 &&
+    matchDefs.length === 0
   ) {
     return null
   }
@@ -109,6 +138,10 @@ export function generate(
     blocks.push(genVersionedCode(def, false))
   }
 
+  for (const def of matchDefs) {
+    blocks.push(genMatchCode(def))
+  }
+
   for (const def of additiveDefs) {
     blocks.push(genAdditiveCode(def))
   }
@@ -120,15 +153,17 @@ export function generate(
       blocks.push(
         genStructInterface(def),
         genStructReader(def),
-        genNestedStructWriter(def),
+        genNestedStructWriter(def, moreFlags.get(def.name)),
       )
     }
   }
 
   const body = blocks.join('\n\n')
-  // flags-only schemas don't construct a Writer
+  // flags-only schemas don't use a Writer
   const imports =
-    body.includes('new Writer(') ? 'type Reader, Writer' : 'type Reader'
+    body.includes('new Writer(') ? 'type Reader, Writer'
+    : body.includes('w_: Writer') ? 'type Reader, type Writer'
+    : 'type Reader'
 
   return (
     generatedHeader(sourceFile) +
@@ -138,6 +173,7 @@ export function generate(
       ...versionedDefs.flatMap((d) => d.variants.map((v) => v.struct.fields)),
       ...additiveDefs.flatMap((d) => d.tiers.map((t) => t.fields)),
       ...wholeDefs.map((d) => ({ [d.name]: d.field })),
+      ...matchDefs.flatMap((d) => d.variants.map((v) => v.struct.fields)),
       ...nested.flatMap((d) =>
         d.kind === 'struct' ?
           [d.fields]
@@ -150,23 +186,47 @@ export function generate(
   )
 }
 
-/** Imports for the types `s.typed` fields use. */
+/**
+ * Imports for the types `s.typed` fields use, and for the types and
+ * functions of `s.custom` fields.
+ */
 function genTypeImports(fieldSets: Record<string, FieldDef>[]) {
-  const byModule = new Map<string, Set<string>>()
+  const byModule = new Map<
+    string,
+    { types: Set<string>; values: Set<string> }
+  >()
+  const get = (from: string) => {
+    if (!byModule.has(from)) {
+      byModule.set(from, { types: new Set(), values: new Set() })
+    }
+    return byModule.get(from)!
+  }
   for (const fields of fieldSets) {
     for (const field of Object.values(fields)) {
       const type = innerType(field)
-      if (type.kind !== 'primitive' || !type.tsType) continue
-      const { name, from } = type.tsType
-      if (!byModule.has(from)) byModule.set(from, new Set())
-      byModule.get(from)!.add(name)
+      if (type.kind === 'custom') {
+        const { types, values } = get(type.from)
+        types.add(type.name)
+        values.add(`read${type.name}`).add(`write${type.name}`)
+      }
+      const primitives =
+        type.kind === 'select' ?
+          [...type.cases.map(([, t]) => t), type.otherwise]
+        : type.kind === 'primitive' ? [type]
+        : []
+      for (const { tsType } of primitives) {
+        if (tsType) get(tsType.from).types.add(tsType.name)
+      }
     }
   }
   return [...byModule]
-    .map(
-      ([from, names]) =>
-        `import type { ${[...names].join(', ')} } from '${from}'\n`,
-    )
+    .map(([from, { types, values }]) => {
+      if (values.size === 0) {
+        return `import type { ${[...types].join(', ')} } from '${from}'\n`
+      }
+      const names = [...[...types].map((n) => `type ${n}`), ...values]
+      return `import { ${names.join(', ')} } from '${from}'\n`
+    })
     .join('')
 }
 
@@ -181,7 +241,8 @@ function generatedHeader(sourceFile: string) {
 
 function isSchemaValue(
   v: unknown,
-): v is StructDef | FlagsDef | VersionedDef | AdditiveDef | WholeDef {
+): v is
+  StructDef | FlagsDef | VersionedDef | AdditiveDef | WholeDef | MatchDef {
   return (
     typeof v === 'object' &&
     v !== null &&
@@ -191,7 +252,8 @@ function isSchemaValue(
       (v as { kind: unknown }).kind === 'flags' ||
       (v as { kind: unknown }).kind === 'versioned' ||
       (v as { kind: unknown }).kind === 'additive' ||
-      (v as { kind: unknown }).kind === 'whole')
+      (v as { kind: unknown }).kind === 'whole' ||
+      (v as { kind: unknown }).kind === 'match')
   )
 }
 
@@ -301,7 +363,8 @@ function getDerivedFields(fields: Record<string, FieldDef>) {
 
 /**
  * Checks that every array count only uses args and primitive fields that
- * come before the array. `fields` must be in the order they're read.
+ * come before the array, and that conditions only use fields before them.
+ * `fields` must be in the order they're read.
  */
 function validateCounts(
   name: string,
@@ -309,34 +372,71 @@ function validateCounts(
   args: Record<string, PrimitiveDef> = {},
 ) {
   const fieldNames = Object.keys(fields)
-  const checkField = (where: string, id: string, before?: string) => {
+  // Counts and lengths can only use primitives; conditions and custom
+  // fields' args (`asCount` false) can use most fields
+  const checkField = (
+    where: string,
+    id: string,
+    before?: string,
+    asCount = true,
+  ) => {
+    const label = asCount ? 'count field' : 'field'
     const idx = fieldNames.indexOf(id)
-    if (idx === -1) throw new Error(`${where}: count field '${id}' not found`)
+    if (idx === -1) throw new Error(`${where}: ${label} '${id}' not found`)
     if (before !== undefined && idx >= fieldNames.indexOf(before)) {
-      throw new Error(
-        `${where}: count field '${id}' must come before the array`,
-      )
+      const place = asCount ? 'the array' : 'it'
+      throw new Error(`${where}: ${label} '${id}' must come before ${place}`)
     }
-    if (!COUNT_KINDS.has(fields[id].kind)) {
-      throw new Error(`${where}: count field '${id}' must be a primitive`)
+    const kinds = asCount ? COUNT_KINDS : CONDITION_KINDS
+    if (!kinds.has(fields[id].kind)) {
+      const problem =
+        asCount ? 'must be a primitive' : `can't be a ${fields[id].kind}`
+      throw new Error(`${where}: ${label} '${id}' ${problem}`)
     }
   }
   const checkCount = (where: string, count: string, before?: string) => {
-    if (!/^[\w\s+\-*/()]+$/.test(count)) {
+    if (!/^[\w\s+\-*/()?:<>=!&|.]+$/.test(count)) {
       throw new Error(`${where}: invalid count '${count}'`)
     }
-    for (const [id] of count.matchAll(/[A-Za-z_]\w*/g)) {
+    for (const id of identifiers(count)) {
       if (!Object.hasOwn(args, id)) checkField(where, id, before)
+    }
+  }
+  const checkCond = (where: string, cond: string, before: string) => {
+    const derived = getDerivedFields(fields)
+    for (const [, id] of cond.matchAll(/\$(\w+)/g)) {
+      checkField(where, id, before, false)
+      // Writers evaluate conditions too, and don't have derived fields
+      if (derived.has(id)) {
+        throw new Error(`${where}: '${id}' is derived, so can't be used here`)
+      }
     }
   }
 
   for (const [fieldName, field] of Object.entries(fields)) {
     const where = `${name}.${fieldName}`
-    if (field.kind === 'array' && typeof field.count === 'string') {
-      checkCount(where, field.count, fieldName)
+    const inner = field.kind === 'when' ? field.field : field
+    if (inner.kind === 'array' && typeof inner.count === 'string') {
+      checkCount(where, inner.count, fieldName)
     }
-    if (field.kind === 'bytes' && typeof field.count === 'string') {
-      checkCount(where, field.count, fieldName)
+    if (inner.kind === 'array' && isWhileFlag(inner.count)) {
+      getMoreFlag(inner.element, inner.count)
+    }
+    if (inner.kind === 'bytes' && typeof inner.count === 'string') {
+      checkCount(where, inner.count, fieldName)
+    }
+    if (field.kind === 'when') checkCond(where, field.cond, fieldName)
+    if (field.kind === 'select') {
+      for (const [cond] of field.cases) checkCond(where, cond, fieldName)
+    }
+    if (field.kind === 'custom') {
+      for (const arg of field.args) {
+        for (const id of identifiers(arg)) {
+          if (!Object.hasOwn(args, id)) {
+            checkField(where, id, fieldName, false)
+          }
+        }
+      }
     }
     if (field.kind === 'computed') {
       for (const [, id] of field.expr.matchAll(/\$(\w+)/g)) {
@@ -369,33 +469,75 @@ const COUNT_KINDS = new Set<FieldDef['kind']>([
   'primitive',
   'length',
   'computed',
+  'flags',
 ])
 
-function isToEnd(count: ArrayDef['count']) {
-  return typeof count !== 'string' && count.kind === 'toEnd'
+/** Field kinds that conditions and custom fields' args can refer to. */
+const CONDITION_KINDS = new Set<FieldDef['kind']>([
+  ...COUNT_KINDS,
+  'array',
+  'bytes',
+  'struct',
+  'select',
+  'custom',
+])
+
+/** The names in an expression, leaving out properties, like `b` in `a.b`. */
+function identifiers(expr: string): string[] {
+  return [...expr.matchAll(/(?<![.\w$])[A-Za-z_]\w*/g)].map(([id]) => id)
 }
 
-/** Fields that counts and lengths refer to, which readers must keep. */
+function isToEnd(count: ArrayDef['count'] | BytesDef['count']) {
+  return typeof count === 'object' && count.kind === 'toEnd'
+}
+
+function isWhileFlag(count: ArrayDef['count']): count is WhileFlag {
+  return typeof count === 'object' && count.kind === 'whileFlag'
+}
+
+/** Checks an s.whileFlag array's elements have the flag it names. */
+function getMoreFlag(element: ArrayDef['element'], count: WhileFlag): MoreFlag {
+  const flags = element.kind === 'struct' ? element.fields[count.field] : null
+  const bit = flags?.kind === 'flags' ? flags.bits[count.flag] : undefined
+  if (typeof bit !== 'number') {
+    throw new Error(
+      `s.whileFlag needs struct elements with a flags field '${count.field}' with a one-bit flag '${count.flag}'`,
+    )
+  }
+  return { field: count.field, bit }
+}
+
+/** Fields that counts, lengths and conditions use, which readers must keep. */
 function getReferencedFields(fields: Record<string, FieldDef>) {
-  const counts: string[] = []
+  const exprs: string[] = []
+  const ids: string[] = []
   for (const field of Object.values(fields)) {
-    const target = field.kind === 'offset' ? field.target : field
+    const target =
+      field.kind === 'offset' ? field.target
+      : field.kind === 'when' ? field.field
+      : field
     if (
       (target.kind === 'array' || target.kind === 'bytes') &&
       typeof target.count === 'string'
     ) {
-      counts.push(target.count)
+      exprs.push(target.count)
     }
-    if (field.kind === 'offset' && field.length) counts.push(field.length)
+    if (field.kind === 'offset' && field.length) exprs.push(field.length)
+    if (field.kind === 'custom') exprs.push(...field.args)
+    const conds =
+      field.kind === 'when' ? [field.cond]
+      : field.kind === 'select' ? field.cases.map(([cond]) => cond)
+      : []
+    for (const cond of conds) {
+      ids.push(...[...cond.matchAll(/\$(\w+)/g)].map(([, id]) => id))
+    }
   }
-  return new Set(
-    counts.flatMap((c) => [...c.matchAll(/[A-Za-z_]\w*/g)].map(([id]) => id)),
-  )
+  return new Set([...exprs.flatMap(identifiers), ...ids])
 }
 
 function genStructInterface(def: StructDef) {
   validateCounts(def.name, def.fields, def.args)
-  const iface = `export interface ${def.name} {\n${genInterfaceFields(def.fields)}\n}`
+  const iface = `export interface ${def.name}${genExtends(def.fields)} {\n${genInterfaceFields(def.fields)}\n}`
   return hasDefaults(def.fields) ?
       `${iface}\n\n${genInitInterface(def)}`
     : iface
@@ -455,11 +597,25 @@ ${genReturnFields(def.fields, '    ')}
 /** The interface's fields: everything the reader keeps. */
 function genInterfaceFields(fields: Record<string, FieldDef>) {
   return keptFields(fields)
+    .filter(([, field]) => !isSpread(field))
     .map(([name, field]) => {
       const doc = 'doc' in field && field.doc ? `  /** ${field.doc} */\n` : ''
       return `${doc}  ${name}: ${fieldToTs(field)}`
     })
     .join('\n')
+}
+
+/** Whether a field is a custom one whose type's fields are the struct's. */
+function isSpread(field: FieldDef): field is CustomDef {
+  return field.kind === 'custom' && field.spread
+}
+
+/** The `extends` clause for the types of spread custom fields. */
+function genExtends(fields: Record<string, FieldDef>) {
+  const names = Object.values(fields)
+    .filter(isSpread)
+    .map((f) => f.name)
+  return names.length ? ` extends ${names.join(', ')}` : ''
 }
 
 /** Reads each field into a local named after it. */
@@ -518,7 +674,9 @@ function genOffsetTargetRead(field: OffsetDef, offset: string) {
 
 function genReturnFields(fields: Record<string, FieldDef>, indent: string) {
   return keptFields(fields)
-    .map(([name]) => `${indent}${name},`)
+    .map(([name, field]) =>
+      isSpread(field) ? `${indent}...${name},` : `${indent}${name},`,
+    )
     .join('\n')
 }
 
@@ -543,7 +701,31 @@ function genFieldReadExpr(field: FieldDef): string {
   if (field.kind === 'array') return genArrayReadExpr(field)
   if (field.kind === 'flags') return `read${field.name}(r_)`
   if (field.kind === 'struct') return `read${field.name}(r_)`
+  if (field.kind === 'custom') {
+    const args = field.args.map((arg) => `, ${arg}`).join('')
+    return `read${field.name}(r_${args})`
+  }
+  if (field.kind === 'when') {
+    const empty = field.field.kind === 'bytes' ? 'new Uint8Array()' : '[]'
+    return `${readCond(field.cond)} ? ${genFieldReadExpr(field.field)} : ${empty}`
+  }
+  if (field.kind === 'select') {
+    const cases = field.cases.map(
+      ([cond, type]) => `${readCond(cond)} ? r_.${typeToFn(type.type)}() : `,
+    )
+    return `${cases.join('')}r_.${typeToFn(field.otherwise.type)}()`
+  }
   return `r_.${typeToFn((field as { type: PrimitiveType }).type)}()`
+}
+
+/** A condition as readers evaluate it, over the locals they've read. */
+function readCond(cond: string) {
+  return `(${cond.replace(/\$(\w+)/g, '$1')})`
+}
+
+/** A condition as writers evaluate it, over the data they're given. */
+function writeCond(cond: string) {
+  return cond.replace(/\$(\w+)/g, 'd_.$1')
 }
 
 function genArrayReadExpr(field: ArrayDef): string {
@@ -553,6 +735,8 @@ function genArrayReadExpr(field: ArrayDef): string {
     n = count
   } else if (count.kind === 'leadingCount') {
     n = `r_.${typeToFn(count.type)}()`
+  } else if (count.kind === 'whileFlag') {
+    return `r_.arrayWhile(${genArrayElementReader(field)}, (item) => item.${count.field}.${count.flag})`
   } else {
     const size = elementSize(element)
     if (size === null) {
@@ -567,7 +751,11 @@ function genArrayReadExpr(field: ArrayDef): string {
 
 function genBytesReadExpr(field: BytesDef): string {
   const { count } = field
-  return typeof count === 'object' ? `r_.u8Array()` : `r_.u8Array(${count})`
+  if (typeof count !== 'object') return `r_.u8Array(${count})`
+  if (count.kind === 'leadingCount') {
+    return `r_.u8Array(r_.${typeToFn(count.type)}())`
+  }
+  return `r_.u8Array()`
 }
 
 /** The number of elements of `size` bytes left in the reader. */
@@ -609,11 +797,12 @@ function genStructWrite(
   indent: string,
   isTable: boolean,
   lead?: string,
+  more?: MoreFlag,
 ): string[] {
   const length = Object.entries(fields).find(([, f]) => f.kind === 'length')
   const genLines = (indent: string) => [
     ...(lead ? [`${indent}${lead}`] : []),
-    ...genWriteLines(fields, indent),
+    ...genWriteLines(fields, indent, more),
   ]
 
   const lines =
@@ -655,6 +844,9 @@ function lengthPosition(
     if (
       field.kind === 'array' ||
       field.kind === 'struct' ||
+      field.kind === 'custom' ||
+      field.kind === 'when' ||
+      field.kind === 'select' ||
       (field.kind === 'bytes' && typeof field.count !== 'number')
     ) {
       throw new Error(`${name}: a length must follow fixed-size fields`)
@@ -690,32 +882,53 @@ function hasOffsets(fields: Record<string, FieldDef>): boolean {
  * Structs inside other structs write into their parent's writer instead of
  * returning their own buffer.
  */
-function genNestedStructWriter(def: StructDef) {
+function genNestedStructWriter(def: StructDef, more?: MoreFlag) {
   if (def.args) {
     throw new Error(`${def.name}: args are only supported in top-level structs`)
   }
   assertNoDefaults(def.name, def.fields)
+  const params = more ? `, more_: boolean` : ''
   return `\
-export function write${def.name}(w_: Writer, d_: ${def.name}): void {
-${genStructWrite(def.fields, '  ', false).join('\n')}
+export function write${def.name}(w_: Writer, d_: ${def.name}${params}): void {
+${genStructWrite(def.fields, '  ', false, undefined, more).join('\n')}
 }`
 }
 
-/** Writes each field of `d`. */
-function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
+/**
+ * Writes each field of `d`. With `more`, the struct's elements are read
+ * with s.whileFlag, and the flag is written from `more_`.
+ */
+function genWriteLines(
+  fields: Record<string, FieldDef>,
+  indent: string,
+  more?: MoreFlag,
+) {
   const derived = getDerivedFields(fields)
   const lines = Object.entries(fields).map(([name, field]) => {
     if (field.kind === 'reserved') return `${indent}w_.skip(${field.bytes})`
-    if (field.kind === 'bytes') return `${indent}w_.buffer(d_.${name})`
+    if (field.kind === 'bytes') {
+      return genBytesWrite(field, `d_.${name}`, indent)
+    }
     if (field.kind === 'fixed') {
       return `${indent}w_.${typeToFn(field.type)}(${formatValue(field.value)})`
     }
     if (field.kind === 'array') {
       return genArrayWrite(field, `d_.${name}`, indent)
     }
+    if (field.kind === 'flags' && more?.field === name) {
+      const value = `d_.${name}.value`
+      const bit = `0x${(2 ** more.bit).toString(16)}`
+      return `${indent}w_.${typeToFn(field.type)}(more_ ? ${value} | ${bit} : ${value} & ~${bit})`
+    }
     if (field.kind === 'flags') {
       return `${indent}w_.${typeToFn(field.type)}(d_.${name}.value)`
     }
+    if (field.kind === 'custom') {
+      const ref = field.spread ? 'd_' : `d_.${name}`
+      return `${indent}write${field.name}(w_, ${ref})`
+    }
+    if (field.kind === 'when') return genWhenWrite(field, name, indent)
+    if (field.kind === 'select') return genSelectWrite(field, name, indent)
     if (field.kind === 'struct') {
       return `${indent}write${field.name}(w_, d_.${name})`
     }
@@ -737,6 +950,40 @@ function genWriteLines(fields: Record<string, FieldDef>, indent: string) {
     return `${indent}w_.${typeToFn(field.type)}(d_.${name})`
   })
   return mergeSkips(lines)
+}
+
+/** Writes the field if its condition holds, and checks it's empty if not. */
+function genWhenWrite(field: WhenDef, name: string, indent: string) {
+  const ref = `d_.${name}`
+  const inner = field.field
+  const write =
+    inner.kind === 'bytes' ?
+      genBytesWrite(inner, ref, indent + '  ')
+    : genArrayWrite(inner, ref, indent + '  ')
+  const message = `${name} is only written when ${field.cond.replaceAll('$', '')}`
+  return `\
+${indent}if (${writeCond(field.cond)}) {
+${write}
+${indent}} else if (${ref}.length) {
+${indent}  throw new Error(${JSON.stringify(message)})
+${indent}}`
+}
+
+/** Writes the field as the type of the first case whose condition holds. */
+function genSelectWrite(field: SelectDef, name: string, indent: string) {
+  const write = (type: PrimitiveDef) => `w_.${typeToFn(type.type)}(d_.${name})`
+  const cases = field.cases.map(
+    ([cond, type], i) =>
+      `${indent}${i ? '} else ' : ''}if (${writeCond(cond)}) {\n${indent}  ${write(type)}`,
+  )
+  return `${cases.join('\n')}\n${indent}} else {\n${indent}  ${write(field.otherwise)}\n${indent}}`
+}
+
+function genBytesWrite(field: BytesDef, ref: string, indent: string) {
+  const { count } = field
+  const write = `${indent}w_.buffer(${ref})`
+  if (typeof count !== 'object' || count.kind !== 'leadingCount') return write
+  return `${indent}w_.${typeToFn(count.type)}(${ref}.length)\n${write}`
 }
 
 /** Reserves the offset, and queues its target to be written. */
@@ -786,6 +1033,13 @@ function genArrayWrite(field: ArrayDef, ref: string, indent: string): string {
     )
     return `${indent}w_.${typeToFn(count.type)}(${ref}.length)\n${write}`
   }
+  if (isWhileFlag(count)) {
+    // Each element but the last says another follows
+    return `\
+${indent}for (let i = 0; i < ${ref}.length; ++i) {
+${indent}  write${(element as StructDef).name}(w_, ${ref}[i], i < ${ref}.length - 1)
+${indent}}`
+  }
   if (element.kind === 'primitive' && WRITER_ARRAY_TYPES.has(element.type)) {
     return `${indent}w_.array('${element.type}', ${ref})`
   }
@@ -830,7 +1084,7 @@ function genVersionedCode(def: VersionedDef, isNested: boolean) {
 
 function genVariantInterface(def: VersionedDef, variant: VersionedVariant) {
   const fields = genInterfaceFields(variant.struct.fields)
-  return `export interface ${variant.struct.name} {\n  ${def.field}: ${formatLead(def, variant.version)}\n${fields}\n}`
+  return `export interface ${variant.struct.name}${genExtends(variant.struct.fields)} {\n  ${def.field}: ${formatLead(def, variant.version)}\n${fields}\n}`
 }
 
 function genVersionedReader(def: VersionedDef) {
@@ -919,6 +1173,60 @@ function formatLead(def: VersionedDef, value: number) {
 function formatVersionHex(value: number, type: PrimitiveType): string {
   const digits = primitiveSize(type) * 2
   return `0x${value.toString(16).toUpperCase().padStart(digits, '0')}`
+}
+
+// ---- Match generation -------------------------------------------------------
+
+function genMatchCode(def: MatchDef) {
+  const lead: Record<string, PrimitiveDef> = {
+    [def.field]: { kind: 'primitive', type: def.type },
+  }
+  for (const v of def.variants) {
+    assertNoDefaults(v.struct.name, v.struct.fields)
+    validateCounts(v.struct.name, v.struct.fields, lead)
+  }
+  const interfaces = def.variants.map((v) => {
+    const fields = genInterfaceFields(v.struct.fields)
+    return `export interface ${v.struct.name}${genExtends(v.struct.fields)} {\n  type: '${v.tag}'\n${fields}\n}`
+  })
+  const union = `export type ${def.name} = ${def.variants.map((v) => v.struct.name).join(' | ')}`
+  return [...interfaces, union, genMatchReader(def), genMatchWriter(def)].join(
+    '\n\n',
+  )
+}
+
+function genMatchReader(def: MatchDef) {
+  const lead = def.field
+  const cases = def.variants.map((v) => {
+    const cond = v.when.replace(/\$(\w+)/g, '$1')
+    const lines = genReadLines(v.struct.fields, '    ')
+    const returnFields = genReturnFields(v.struct.fields, '      ')
+    return `  if (${cond}) {\n${lines.join('\n')}\n    return {\n      type: '${v.tag}',\n${returnFields}\n    }\n  }`
+  })
+
+  return `\
+export function read${def.name}(r_: Reader): ${def.name} {
+  const ${lead} = r_.${typeToFn(def.type)}()
+${cases.join('\n')}
+  throw new Error(\`Unknown ${def.name} ${lead}: \${${lead}}\`)
+}`
+}
+
+function genMatchWriter(def: MatchDef) {
+  const cases = def.variants.map((v) => {
+    const lead = `w_.${typeToFn(def.type)}(${writeCond(v.write)})`
+    const lines = genStructWrite(v.struct.fields, '      ', false, lead)
+    return `    case '${v.tag}': {\n${lines.join('\n')}\n      return\n    }`
+  })
+
+  return `\
+export function write${def.name}(w_: Writer, d_: ${def.name}): void {
+  switch (d_.type) {
+${cases.join('\n')}
+    default:
+      throw new Error(\`Unknown ${def.name} type\`)
+  }
+}`
 }
 
 // ---- Additive generation ----------------------------------------------------
@@ -1124,6 +1432,15 @@ function genFieldWriteExpr(
   if (field.kind === 'array') {
     return genArrayWrite(field, ref, '')
   }
+  if (
+    field.kind === 'custom' ||
+    field.kind === 'when' ||
+    field.kind === 'select'
+  ) {
+    throw new Error(
+      `${name}: s.${field.kind} isn't supported in additive tables`,
+    )
+  }
   return `w_.${typeToFn(field.type)}(${ref})`
 }
 
@@ -1196,13 +1513,20 @@ function fieldToTs(field: FieldDef | VersionedDef): string {
   if (field.kind === 'offset') {
     return fieldToTs(field.target) + (field.nullable ? ' | null' : '')
   }
+  if (field.kind === 'custom') return field.name
+  if (field.kind === 'when') return fieldToTs(field.field)
+  if (field.kind === 'select') {
+    const types = [...field.cases.map(([, type]) => type), field.otherwise]
+    return [...new Set(types.map((type) => fieldToTs(type)))].join(' | ')
+  }
   if (field.kind === 'primitive' && field.tsType) return field.tsType.name
   return primitiveToTs(field.type)
 }
 
-/** The type a field holds, through arrays and offsets. */
+/** The type a field holds, through arrays, offsets and conditions. */
 function innerType(field: FieldDef | VersionedDef): FieldDef | VersionedDef {
   if (field.kind === 'offset') return innerType(field.target)
+  if (field.kind === 'when') return innerType(field.field)
   if (field.kind === 'array') return field.element
   return field
 }
@@ -1234,8 +1558,7 @@ function elementSize(el: PrimitiveDef | FlagsDef | StructDef): number | null {
   if (el.kind !== 'struct') return primitiveSize(el.type)
   let size = 0
   for (const field of Object.values(el.fields)) {
-    if (field.kind === 'array') return null
-    if (field.kind === 'bytes' && typeof field.count !== 'number') return null
+    if (isVariableSize(field)) return null
     if (field.kind === 'struct') {
       const nested = elementSize(field)
       if (nested === null) return null
@@ -1257,6 +1580,13 @@ function computeWriterSize(
   const arrayTerms: string[] = []
 
   for (const [name, field] of Object.entries(fields)) {
+    if (
+      field.kind === 'custom' ||
+      field.kind === 'when' ||
+      field.kind === 'select'
+    ) {
+      return null
+    }
     if (field.kind === 'bytes' && typeof field.count !== 'number') {
       arrayTerms.push(`d_.${name}.length`)
     }
@@ -1273,10 +1603,33 @@ function computeWriterSize(
   return [fixedSize, ...arrayTerms].join(' + ')
 }
 
+/** Whether a field's size depends on the data. */
+function isVariableSize(field: FieldDef) {
+  return (
+    field.kind === 'array' ||
+    field.kind === 'custom' ||
+    field.kind === 'when' ||
+    field.kind === 'select' ||
+    (field.kind === 'bytes' && typeof field.count !== 'number')
+  )
+}
+
+/** The fixed part of a field's size, leaving out arrays and the like. */
 function fieldSize(field: FieldDef): number {
   if (field.kind === 'reserved') return field.bytes
   if (field.kind === 'bytes') {
-    return typeof field.count === 'number' ? field.count : 0
+    const { count } = field
+    if (typeof count === 'number') return count
+    return typeof count === 'object' && count.kind === 'leadingCount' ?
+        primitiveSize(count.type)
+      : 0
+  }
+  if (
+    field.kind === 'custom' ||
+    field.kind === 'when' ||
+    field.kind === 'select'
+  ) {
+    return 0
   }
   if (field.kind === 'fixed') return primitiveSize(field.type)
   if (field.kind === 'flags') return primitiveSize(field.type)
