@@ -28,10 +28,15 @@ interface TableScope {
   offsets: PendingOffset[]
 }
 
-/** An offset target, written on its own until it's laid out. */
+/**
+ * An offset target, written into a scratch writer shared by a table's
+ * targets until it's laid out.
+ */
 interface TargetNode {
   id: number
-  bytes: Uint8Array
+  /** Where its bytes are in the scratch writer. */
+  start: number
+  end: number
   edges: Edge[]
   /** Where it was laid out, relative to the writer. */
   position: number
@@ -39,7 +44,8 @@ interface TargetNode {
 
 /** Writes a target on its own, returning its bytes and its offsets. */
 type WriteTarget = (write: (w: Writer) => void) => {
-  bytes: Uint8Array
+  start: number
+  end: number
   offsets: PendingOffset[]
 }
 
@@ -230,11 +236,17 @@ export class Writer {
     }
     if (table.offsets.length === 0) return
 
-    const graph = new TargetGraph((write) => Writer.#writeTarget(write))
-    const edges = graph.edges(table.offsets)
+    // Targets are written one after another into a scratch writer, then
+    // copied here in the order they're laid out
+    const scratch = new Writer()
+    const graph = new TargetGraph(scratch, (write) =>
+      scratch.#writeTarget(write),
+    )
+    const edges = graph.edges(table.offsets, 0)
+    const bytes = new Uint8Array(scratch.data)
     for (const node of layOut(edges)) {
       node.position = this.offset
-      this.buffer(node.bytes)
+      this.buffer(bytes.subarray(node.start, node.end))
     }
 
     // The table's offsets are where it was written; each target's are
@@ -265,19 +277,22 @@ export class Writer {
   }
 
   /**
-   * Writes a target into a writer of its own, returning its bytes and the
-   * offsets it reserved.
+   * Writes a target at the end of this writer, returning where its bytes
+   * are and the offsets it reserved, which are relative to this writer.
    */
-  static #writeTarget(write: (w: Writer) => void): {
-    bytes: Uint8Array
+  #writeTarget(write: (w: Writer) => void): {
+    start: number
+    end: number
     offsets: PendingOffset[]
   } {
-    const w = new Writer(64)
-    const scope: TableScope = { start: 0, offsets: [] }
-    w.#tables.push(scope)
-    write(w)
-    w.#tables.pop()
-    return { bytes: w.toBuffer(), offsets: scope.offsets }
+    const scope: TableScope = { start: this.offset, offsets: [] }
+    this.#tables.push(scope)
+    try {
+      write(this)
+    } finally {
+      this.#tables.pop()
+    }
+    return { start: scope.start, end: this.length, offsets: scope.offsets }
   }
 
   public checksum() {
@@ -331,18 +346,21 @@ export class Writer {
  */
 class TargetGraph {
   readonly nodes: TargetNode[] = []
+  readonly #scratch: Writer
   readonly #writeTarget: WriteTarget
   readonly #byKey = new Map<unknown, TargetNode>()
   /** Targets that may be the same, by `targetBucket`. */
   readonly #buckets = new Map<number, TargetNode[]>()
 
-  constructor(writeTarget: WriteTarget) {
+  constructor(scratch: Writer, writeTarget: WriteTarget) {
+    this.#scratch = scratch
     this.#writeTarget = writeTarget
   }
 
-  edges(offsets: PendingOffset[]): Edge[] {
+  /** The offsets, which are at `base` plus their position, followed. */
+  edges(offsets: PendingOffset[], base: number): Edge[] {
     return offsets.map(({ at, size, write, key }) => ({
-      at,
+      at: at - base,
       size,
       target: this.#node(write, key),
     }))
@@ -352,17 +370,19 @@ class TargetGraph {
     const known = key === undefined ? undefined : this.#byKey.get(key)
     if (known) return known
 
-    const { bytes, offsets } = this.#writeTarget(write)
-    const edges = this.edges(offsets)
+    const { start, end, offsets } = this.#writeTarget(write)
+    const edges = this.edges(offsets, start)
 
     // Targets are the same if their bytes are, and they point to the same
-    // targets from the same places
-    const bucketKey = targetBucket(bytes, edges)
+    // targets from the same places. A duplicate's bytes are left in the
+    // scratch writer, unused.
+    const bytes = new Uint8Array(this.#scratch.data)
+    const bucketKey = targetBucket(bytes, start, end, edges)
     let bucket = this.#buckets.get(bucketKey)
     if (!bucket) this.#buckets.set(bucketKey, (bucket = []))
-    let node = bucket.find((n) => sameTarget(n, bytes, edges))
+    let node = bucket.find((n) => sameTarget(bytes, n, start, end, edges))
     if (!node) {
-      node = { id: this.nodes.length, bytes, edges, position: -1 }
+      node = { id: this.nodes.length, start, end, edges, position: -1 }
       this.nodes.push(node)
       bucket.push(node)
     }
@@ -415,22 +435,42 @@ function layOut(edges: Edge[]): TargetNode[] {
  * same, like COLR's paints, are grouped by a hash. Large ones rarely share
  * a length, so they're grouped by length, which is quicker.
  */
-function targetBucket(bytes: Uint8Array, edges: Edge[]): number {
-  return bytes.length > 256 ? -bytes.length : hashTarget(bytes, edges)
+function targetBucket(
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+  edges: Edge[],
+): number {
+  const length = end - start
+  return length > 256 ? -length : hashTarget(bytes, start, end, edges)
 }
 
 /** An FNV-1a hash of a target's bytes and offsets, as an unsigned number. */
-function hashTarget(bytes: Uint8Array, edges: Edge[]): number {
+function hashTarget(
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+  edges: Edge[],
+): number {
   let hash = 0x811c9dc5
-  for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193)
+  for (let i = start; i < end; ++i) {
+    hash = Math.imul(hash ^ bytes[i], 0x01000193)
+  }
   for (const { target } of edges) {
     hash = Math.imul(hash ^ target.id, 0x01000193)
   }
   return hash >>> 0
 }
 
-function sameTarget(node: TargetNode, bytes: Uint8Array, edges: Edge[]) {
-  if (node.bytes.length !== bytes.length) return false
+/** Whether `node` is the same as the target from `start` to `end`. */
+function sameTarget(
+  bytes: Uint8Array,
+  node: TargetNode,
+  start: number,
+  end: number,
+  edges: Edge[],
+) {
+  if (node.end - node.start !== end - start) return false
   if (node.edges.length !== edges.length) return false
   for (let i = 0; i < edges.length; ++i) {
     const a = node.edges[i]
@@ -439,8 +479,8 @@ function sameTarget(node: TargetNode, bytes: Uint8Array, edges: Edge[]) {
       return false
     }
   }
-  for (let i = 0; i < bytes.length; ++i) {
-    if (node.bytes[i] !== bytes[i]) return false
+  for (let i = 0; i < end - start; ++i) {
+    if (bytes[node.start + i] !== bytes[start + i]) return false
   }
   return true
 }
