@@ -70,13 +70,12 @@ export function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   return out
 }
 
-/** `n` as lowercase hex, like `0x0001`, padded to `bytes` bytes. */
+/**
+ * `n` as lowercase hex, like `0x0001`, padded to `bytes` bytes. A negative
+ * `n` is shown as its two's complement in that many bytes, like `0xff00`
+ * for -256 in 2 bytes.
+ */
 export function toHex(n: number, bytes = 4) {
-  let h = n.toString(16)
-  let neg = false
-  if (h.startsWith('-')) {
-    h = h.slice(1)
-    neg = true
-  }
-  return `0x${h.padStart(bytes * 2, neg ? '1' : '0')}`
+  const value = n < 0 ? n + 2 ** (bytes * 8) : n
+  return `0x${value.toString(16).padStart(bytes * 2, '0')}`
 }
