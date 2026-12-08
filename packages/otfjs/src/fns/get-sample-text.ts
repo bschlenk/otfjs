@@ -10,11 +10,11 @@ import {
   SCRIPTS,
 } from '../sample-scripts.js'
 import { CmapTableReader } from '../tables/cmap.js'
-import { ColrTableReader } from '../tables/colr.js'
 import { GlyfTag } from '../tables/glyf.js'
 import { LocaTableReader } from '../tables/loca.js'
 import { MetaTableReader } from '../tables/meta.js'
 import { getGlyphIndex } from './get-glyph-index.js'
+import { hasColorGlyph } from './has-color-glyph.js'
 
 /**
  * A short string to preview the font with, like "Aa" for a Latin font or
@@ -208,9 +208,7 @@ function hasInk(font: FontHandle, text: string): boolean {
  * icon names for ligatures.
  */
 function glyphHasInk(font: FontHandle, glyphId: number): boolean {
-  if (font.readTableOrNull(ColrTableReader)?.hasColorGlyph(glyphId)) {
-    return true
-  }
+  if (hasColorGlyph(font, glyphId)) return true
 
   const loca = font.readTableOrNull(LocaTableReader)
   const glyf = font.getTableViewOrNull(GlyfTag)

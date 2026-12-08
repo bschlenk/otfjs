@@ -43,10 +43,10 @@ describe('writer.ts', () => {
       const w = new Writer()
       w.u8(0xff) // before the table, so the table doesn't start at 0
       w.table(() => {
-        w.offset16(() => w.u8(1))
-        w.offset32(() => {
+        w.offset16((w) => w.u8(1))
+        w.offset32((w) => {
           w.u8(2)
-          w.offset16(() => w.u8(3))
+          w.offset16((w) => w.u8(3))
         })
         w.u8(0xee)
       })
@@ -69,11 +69,10 @@ describe('writer.ts', () => {
     it('shares identical targets of a table', () => {
       const w = new Writer()
       w.table(() => {
-        w.offset16(() => w.u16(7))
-        w.offset16(() => w.u16(8))
-        w.offset16(() => w.u16(7))
+        w.offset16((w) => w.u16(7))
+        w.offset16((w) => w.u16(8))
+        w.offset16((w) => w.u16(7))
       })
-      w.skip(2)
 
       expect([...w.toBuffer()]).toEqual([
         ...[0, 6],
@@ -81,8 +80,90 @@ describe('writer.ts', () => {
         ...[0, 6],
         ...[0, 7],
         ...[0, 8],
-        // skipped bytes, zeroed after the dropped copy of 7
-        ...[0, 0],
+      ])
+    })
+
+    it('shares targets of different tables, after all of them', () => {
+      const w = new Writer()
+      const shared = (w: Writer) => w.u8(9)
+      w.table(() => {
+        w.offset16((w) => {
+          w.u8(1)
+          w.offset16(shared, 'shared')
+        })
+        w.offset16((w) => {
+          w.u8(2)
+          w.offset16(shared, 'shared')
+        })
+      })
+
+      expect([...w.toBuffer()]).toEqual([
+        ...[0, 4],
+        ...[0, 7],
+        // first target, pointing 6 ahead to the shared one
+        ...[1, 0, 6],
+        // second target, pointing 3 ahead to it
+        ...[2, 0, 3],
+        // the shared target, after both
+        9,
+      ])
+    })
+
+    it('shares targets whose bytes and targets match', () => {
+      const w = new Writer()
+      const write = (n: number) => (w: Writer) => {
+        w.u8(1)
+        w.offset16((w) => w.u8(n))
+      }
+      w.table(() => {
+        w.offset16(write(5))
+        w.offset16(write(5))
+        w.offset16(write(6))
+      })
+
+      expect([...w.toBuffer()]).toEqual([
+        ...[0, 6],
+        ...[0, 6],
+        ...[0, 10],
+        // the two identical targets, written once
+        ...[1, 0, 3],
+        5,
+        // the third differs only in what it points to
+        ...[1, 0, 3],
+        6,
+      ])
+    })
+
+    it('writes 24-bit offsets', () => {
+      const w = new Writer()
+      w.table(() => {
+        w.offset24((w) => w.u8(1))
+      })
+      expect([...w.toBuffer()]).toEqual([0, 0, 3, 1])
+    })
+
+    it('keeps a nested table and its targets together', () => {
+      const w = new Writer()
+      w.table(() => {
+        w.offset16((w) => {
+          const start = w.offset
+          w.table(() => {
+            w.u8(1)
+            w.offset16((w) => w.u8(2))
+          })
+          w.u8(w.offset - start)
+        })
+        w.offset16((w) => w.u8(3))
+      })
+
+      expect([...w.toBuffer()]).toEqual([
+        ...[0, 4],
+        ...[0, 9],
+        // the nested table, its target, and its length
+        ...[1, 0, 3],
+        2,
+        4,
+        3,
       ])
     })
 

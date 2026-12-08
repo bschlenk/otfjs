@@ -1,4 +1,4 @@
-import { to2dot14 } from './bit.js'
+import { to2dot14, to16dot16 } from './bit.js'
 import { toLongDateTime } from './date.js'
 import {
   assert,
@@ -11,11 +11,13 @@ import {
 export type NumberType =
   'u8' | 'i8' | 'u16' | 'i16' | 'u24' | 'u32' | 'i32' | 'f2dot14'
 
+type OffsetSize = 2 | 3 | 4
+
 /** An offset whose target hasn't been written yet. */
 interface PendingOffset {
   /** Where the offset itself is. */
   at: number
-  size: 2 | 4
+  size: OffsetSize
   write: (w: Writer) => void
   key: unknown
 }
@@ -24,6 +26,34 @@ interface PendingOffset {
 interface TableScope {
   start: number
   offsets: PendingOffset[]
+}
+
+/**
+ * An offset target, written into a scratch writer shared by a table's
+ * targets until it's laid out.
+ */
+interface TargetNode {
+  id: number
+  /** Where its bytes are in the scratch writer. */
+  start: number
+  end: number
+  edges: Edge[]
+  /** Where it was laid out, relative to the writer. */
+  position: number
+}
+
+/** Writes a target on its own, returning its bytes and its offsets. */
+type WriteTarget = (write: (w: Writer) => void) => {
+  start: number
+  end: number
+  offsets: PendingOffset[]
+}
+
+/** An offset at `at` in a table, pointing to `target`. */
+interface Edge {
+  at: number
+  size: OffsetSize
+  target: TargetNode
 }
 
 export class Writer {
@@ -113,6 +143,10 @@ export class Writer {
     this.u16(to2dot14(val))
   }
 
+  public f16dot16(val: number) {
+    this.i32(to16dot16(val))
+  }
+
   public date(date: Date) {
     this.i64(toLongDateTime(date))
   }
@@ -174,16 +208,23 @@ export class Writer {
   }
 
   /**
-   * Writes a table with `write`. Offsets written inside it with `offset16`
-   * and `offset32` are relative to the table's start. Once `write` returns,
-   * the target of each offset is written after the table, in the order the
-   * offsets were written, and the offset is filled in. Each target is a
-   * table of its own, so offsets inside it are relative to the target.
+   * Writes a table with `write`. Offsets written inside it with `offset16`,
+   * `offset24` and `offset32` are relative to the table's start. Once
+   * `write` returns, the targets of the offsets are laid out after the
+   * table, and the offsets are filled in. Each target is a table of its own,
+   * so offsets inside it are relative to the target, and its targets are
+   * laid out with the rest.
    *
-   * A target whose bytes, including everything it points to, match an
-   * earlier target of the same table isn't written again; its offset points
-   * at the earlier one. So does a target with the same `key` as an earlier
-   * one, without being written to compare.
+   * Targets are shared across everything the table points to, however
+   * deeply: a target with the same `key` as an earlier one isn't written
+   * again, and neither is one whose bytes and targets match an earlier
+   * one's. Each target is laid out after every table that points to it, so
+   * its offsets are positive. For a tree of targets, that's depth first, in
+   * the order the offsets were written.
+   *
+   * Everything the table points to ends up between its start and the
+   * writer's offset when `table` returns, so a table nested in another one's
+   * target is laid out on its own, and can be measured.
    */
   public table(write: (w: Writer) => void): void {
     const table: TableScope = { start: this.offset, offsets: [] }
@@ -193,42 +234,65 @@ export class Writer {
     } finally {
       this.#tables.pop()
     }
+    if (table.offsets.length === 0) return
 
-    // Targets written so far, so identical ones can be shared
-    const written: { start: number; end: number }[] = []
-    const byKey = new Map<unknown, number>()
+    // Targets are written one after another into a scratch writer, then
+    // copied here in the order they're laid out
+    const scratch = new Writer()
+    const graph = new TargetGraph(scratch, (write) =>
+      scratch.#writeTarget(write),
+    )
+    const edges = graph.edges(table.offsets, 0)
+    const bytes = new Uint8Array(scratch.data)
+    for (const node of layOut(edges)) {
+      node.position = this.offset
+      this.buffer(bytes.subarray(node.start, node.end))
+    }
 
-    for (const { at, size, write: writeTarget, key } of table.offsets) {
-      let start = key === undefined ? undefined : byKey.get(key)
-      if (start === undefined) {
-        start = this.#writeTarget(writeTarget, written)
-        if (key !== undefined) byKey.set(key, start)
-      }
-
-      const offset = start - table.start
-      if (size === 2 && offset > 0xffff) {
-        throw new RangeError(`Offset ${offset} does not fit in 16 bits`)
-      }
-      this.at(at, (w) => (size === 2 ? w.u16(offset) : w.u32(offset)))
+    // The table's offsets are where it was written; each target's are
+    // relative to where it was laid out
+    this.#fillOffsets(table.start, 0, edges)
+    for (const node of graph.nodes) {
+      this.#fillOffsets(node.position, node.position, node.edges)
     }
   }
 
   /**
-   * Reserves a 16-bit offset, and calls `write` to write its target after the
-   * current table. Only valid inside `table`. Offsets with the same `key`
-   * share one target, which is written once.
+   * Reserves a 16-bit offset, and calls `write` with a writer for its
+   * target, to be laid out after the current table. Only valid inside
+   * `table`. Offsets with the same `key` share one target, written once.
    */
   public offset16(write: (w: Writer) => void, key?: unknown): void {
     this.#reserveOffset(2, write, key)
   }
 
-  /**
-   * Reserves a 32-bit offset, and calls `write` to write its target after the
-   * current table. Only valid inside `table`. Offsets with the same `key`
-   * share one target, which is written once.
-   */
+  /** Like `offset16`, for a 24-bit offset. */
+  public offset24(write: (w: Writer) => void, key?: unknown): void {
+    this.#reserveOffset(3, write, key)
+  }
+
+  /** Like `offset16`, for a 32-bit offset. */
   public offset32(write: (w: Writer) => void, key?: unknown): void {
     this.#reserveOffset(4, write, key)
+  }
+
+  /**
+   * Writes a target at the end of this writer, returning where its bytes
+   * are and the offsets it reserved, which are relative to this writer.
+   */
+  #writeTarget(write: (w: Writer) => void): {
+    start: number
+    end: number
+    offsets: PendingOffset[]
+  } {
+    const scope: TableScope = { start: this.offset, offsets: [] }
+    this.#tables.push(scope)
+    try {
+      write(this)
+    } finally {
+      this.#tables.pop()
+    }
+    return { start: scope.start, end: this.length, offsets: scope.offsets }
   }
 
   public checksum() {
@@ -236,44 +300,25 @@ export class Writer {
   }
 
   /**
-   * Writes an offset's target, and returns where it starts: where it was
-   * written, or where an identical target in `written` was.
+   * Fills in offsets relative to `start`. Each is at `base` plus its `at`.
    */
-  #writeTarget(
-    write: (w: Writer) => void,
-    written: { start: number; end: number }[],
-  ): number {
-    const start = this.offset
-    this.table(write)
-    const end = this.offset
-
-    const same = written.find((t) => this.#sameBytes(t.start, t.end, start))
-    if (same) {
-      this.#truncate(start)
-      return same.start
+  #fillOffsets(start: number, base: number, edges: Edge[]) {
+    for (const { at, size, target } of edges) {
+      const offset = target.position - start
+      if (offset >= 2 ** (size * 8)) {
+        throw new RangeError(
+          `Offset ${offset} does not fit in ${size * 8} bits`,
+        )
+      }
+      this.at(base + at, (w) => {
+        if (size === 2) w.u16(offset)
+        else if (size === 3) w.u24(offset)
+        else w.u32(offset)
+      })
     }
-    written.push({ start, end })
-    return start
   }
 
-  /** Whether the bytes from `start` to `end` repeat from `other` to the end. */
-  #sameBytes(start: number, end: number, other: number): boolean {
-    if (end - start !== this.offset - other) return false
-    const bytes = new Uint8Array(this.data)
-    for (let i = 0; i < end - start; ++i) {
-      if (bytes[start + i] !== bytes[other + i]) return false
-    }
-    return true
-  }
-
-  /** Drops everything from `offset` on, zeroing it, since `skip` doesn't. */
-  #truncate(offset: number) {
-    new Uint8Array(this.data, offset, this.length - offset).fill(0)
-    this.offset = offset
-    this.maxOffset = offset
-  }
-
-  #reserveOffset(size: 2 | 4, write: (w: Writer) => void, key: unknown) {
+  #reserveOffset(size: OffsetSize, write: (w: Writer) => void, key: unknown) {
     const table = this.#tables.at(-1)
     assert(table !== undefined, 'offsets must be written inside Writer.table')
     table.offsets.push({ at: this.offset, size, write, key })
@@ -293,4 +338,155 @@ export class Writer {
     this.data = newBuffer
     this.view = new DataView(this.data)
   }
+}
+
+/**
+ * The targets a table points to, directly or through other targets, with
+ * shared ones written once.
+ */
+class TargetGraph {
+  readonly nodes: TargetNode[] = []
+  readonly #scratch: Writer
+  readonly #writeTarget: WriteTarget
+  readonly #byKey = new Map<unknown, TargetNode>()
+  /** Targets that may be the same, by `targetBucket`. */
+  readonly #buckets = new Map<number, TargetNode[]>()
+
+  constructor(scratch: Writer, writeTarget: WriteTarget) {
+    this.#scratch = scratch
+    this.#writeTarget = writeTarget
+  }
+
+  /** The offsets, which are at `base` plus their position, followed. */
+  edges(offsets: PendingOffset[], base: number): Edge[] {
+    return offsets.map(({ at, size, write, key }) => ({
+      at: at - base,
+      size,
+      target: this.#node(write, key),
+    }))
+  }
+
+  #node(write: (w: Writer) => void, key: unknown): TargetNode {
+    const known = key === undefined ? undefined : this.#byKey.get(key)
+    if (known) return known
+
+    const { start, end, offsets } = this.#writeTarget(write)
+    const edges = this.edges(offsets, start)
+
+    // Targets are the same if their bytes are, and they point to the same
+    // targets from the same places. A duplicate's bytes are left in the
+    // scratch writer, unused.
+    const bytes = new Uint8Array(this.#scratch.data)
+    const bucketKey = targetBucket(bytes, start, end, edges)
+    let bucket = this.#buckets.get(bucketKey)
+    if (!bucket) this.#buckets.set(bucketKey, (bucket = []))
+    let node = bucket.find((n) => sameTarget(bytes, n, start, end, edges))
+    if (!node) {
+      node = { id: this.nodes.length, start, end, edges, position: -1 }
+      this.nodes.push(node)
+      bucket.push(node)
+    }
+    if (key !== undefined) this.#byKey.set(key, node)
+    return node
+  }
+}
+
+/**
+ * Orders targets so each comes after every table that points to it:
+ * depth first from `edges`, in offset order, holding back a target until
+ * the last table pointing to it has been placed.
+ */
+function layOut(edges: Edge[]): TargetNode[] {
+  const parents = new Map<TargetNode, number>()
+  const count = (edges: Edge[]) => {
+    for (const { target } of edges) {
+      const n = parents.get(target)
+      parents.set(target, (n ?? 0) + 1)
+      if (n === undefined) count(target.edges)
+    }
+  }
+  count(edges)
+
+  const order: TargetNode[] = []
+  const stack: TargetNode[] = []
+  const ready: TargetNode[] = []
+  const place = (edges: Edge[]) => {
+    for (const { target } of edges) {
+      parents.set(target, parents.get(target)! - 1)
+    }
+    // Targets now ready, in the order they're first pointed to. Marking
+    // each one -1 skips the rest of the offsets to it.
+    ready.length = 0
+    for (const { target } of edges) {
+      if (parents.get(target) === 0) {
+        parents.set(target, -1)
+        ready.push(target)
+      }
+    }
+    // Pushed last first, so the first is popped next
+    for (let i = ready.length - 1; i >= 0; --i) stack.push(ready[i])
+  }
+
+  place(edges)
+  while (stack.length) {
+    const node = stack.pop()!
+    order.push(node)
+    place(node.edges)
+  }
+  return order
+}
+
+/**
+ * Groups targets that may be the same. Small ones, which are often the
+ * same, like COLR's paints, are grouped by a hash. Large ones rarely share
+ * a length, so they're grouped by length, which is quicker.
+ */
+function targetBucket(
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+  edges: Edge[],
+): number {
+  const length = end - start
+  return length > 256 ? -length : hashTarget(bytes, start, end, edges)
+}
+
+/** An FNV-1a hash of a target's bytes and offsets, as an unsigned number. */
+function hashTarget(
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+  edges: Edge[],
+): number {
+  let hash = 0x811c9dc5
+  for (let i = start; i < end; ++i) {
+    hash = Math.imul(hash ^ bytes[i], 0x01000193)
+  }
+  for (const { target } of edges) {
+    hash = Math.imul(hash ^ target.id, 0x01000193)
+  }
+  return hash >>> 0
+}
+
+/** Whether `node` is the same as the target from `start` to `end`. */
+function sameTarget(
+  bytes: Uint8Array,
+  node: TargetNode,
+  start: number,
+  end: number,
+  edges: Edge[],
+) {
+  if (node.end - node.start !== end - start) return false
+  if (node.edges.length !== edges.length) return false
+  for (let i = 0; i < edges.length; ++i) {
+    const a = node.edges[i]
+    const b = edges[i]
+    if (a.at !== b.at || a.size !== b.size || a.target !== b.target) {
+      return false
+    }
+  }
+  for (let i = 0; i < end - start; ++i) {
+    if (bytes[node.start + i] !== bytes[start + i]) return false
+  }
+  return true
 }

@@ -2,6 +2,7 @@ import type {
   AdditiveDef,
   AdditiveTier,
   ArrayDef,
+  ArrayElement,
   BytesDef,
   CustomDef,
   FieldDef,
@@ -28,6 +29,12 @@ interface MoreFlag {
   bit: number
 }
 
+/** Names the generated code can use from `@otfjs/buffer`. */
+type BufferImport = 'Writer' | 'type Writer' | 'toHex'
+
+/** What the module being generated uses, collected by `useImport`. */
+let bufferImports = new Set<BufferImport>()
+
 /**
  * Generates the TypeScript for one schema module: interfaces, readers and
  * writers for every schema value it exports. Returns null if the module
@@ -37,6 +44,7 @@ export function generate(
   module: Record<string, unknown>,
   sourceFile: string,
 ): string | null {
+  bufferImports = new Set()
   const flagsDefs: FlagsDef[] = []
   const structDefs: StructDef[] = []
   const versionedDefs: VersionedDef[] = []
@@ -159,15 +167,10 @@ export function generate(
   }
 
   const body = blocks.join('\n\n')
-  // flags-only schemas don't use a Writer
-  const imports =
-    body.includes('new Writer(') ? 'type Reader, Writer'
-    : body.includes('w_: Writer') ? 'type Reader, type Writer'
-    : 'type Reader'
 
   return (
     generatedHeader(sourceFile) +
-    `import { ${imports} } from '@otfjs/buffer'\n` +
+    `import { ${genBufferImports()} } from '@otfjs/buffer'\n` +
     genTypeImports([
       ...structDefs.map((d) => d.fields),
       ...versionedDefs.flatMap((d) => d.variants.map((v) => v.struct.fields)),
@@ -331,7 +334,8 @@ function mask(width: number) {
  * to the expression writers write.
  *
  * A count is derived only if it's just the name of the field, and from the
- * first array it counts that can't be null.
+ * first array it counts that can't be null. A count of only arrays that can
+ * be null is kept: it may mean more, like CPAL's colors per palette.
  */
 function getDerivedFields(fields: Record<string, FieldDef>) {
   const derived = new Map<string, string>()
@@ -746,6 +750,12 @@ function genArrayReadExpr(field: ArrayDef): string {
     }
     n = countToEnd(size)
   }
+  if (element.kind === 'offset') {
+    // Read the offsets, then follow them from the table they're in
+    const target = genOffsetTargetRead(element, 'o_')
+    const follow = element.nullable ? `o_ ? ${target} : null` : target
+    return `r_.array(${n}, (r_) => r_.${element.type}()).map((o_) => ${follow})`
+  }
   return `r_.array(${n}, ${genArrayElementReader(field)})`
 }
 
@@ -770,6 +780,9 @@ function genArrayElementReader(field: ArrayDef): string {
     return `(r_) => r_.${typeToFn(element.type)}()`
   }
   if (element.kind === 'flags') return `read${element.name}`
+  if (element.kind === 'offset') {
+    throw new Error('Arrays of offsets need a count')
+  }
   return `read${element.name}`
 }
 
@@ -859,7 +872,7 @@ function lengthPosition(
 function genWriterInit(fields: Record<string, FieldDef>, baseSize: number) {
   // The size of offset targets isn't known up front
   const size = hasOffsets(fields) ? null : computeWriterSize(fields, baseSize)
-  return size === null ? `new Writer()` : `new Writer(${size})`
+  return `new ${useImport('Writer')}(${size ?? ''})`
 }
 
 /**
@@ -871,6 +884,7 @@ function hasOffsets(fields: Record<string, FieldDef>): boolean {
   return Object.values(fields).some((field) => {
     if (field.kind === 'offset') return true
     if (field.kind === 'struct') return hasOffsets(field.fields)
+    if (field.kind === 'array' && field.element.kind === 'offset') return true
     if (field.kind === 'array' && field.element.kind === 'struct') {
       return hasOffsets(field.element.fields)
     }
@@ -889,7 +903,7 @@ function genNestedStructWriter(def: StructDef, more?: MoreFlag) {
   assertNoDefaults(def.name, def.fields)
   const params = more ? `, more_: boolean` : ''
   return `\
-export function write${def.name}(w_: Writer, d_: ${def.name}${params}): void {
+export function write${def.name}(w_: ${useImport('type Writer')}, d_: ${def.name}${params}): void {
 ${genStructWrite(def.fields, '  ', false, undefined, more).join('\n')}
 }`
 }
@@ -1016,7 +1030,8 @@ function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
   } else {
     write = `{\n${genArrayWrite(target, ref, indent + '  ')}\n${indent}}`
   }
-  return `w_.offset${field.type === 'u16' ? 16 : 32}(() => ${write}${key})`
+  const bits = primitiveSize(field.type) * 8
+  return `w_.offset${bits}((w_) => ${write}${key})`
 }
 
 /**
@@ -1043,6 +1058,14 @@ ${indent}}`
   if (element.kind === 'primitive' && WRITER_ARRAY_TYPES.has(element.type)) {
     return `${indent}w_.array('${element.type}', ${ref})`
   }
+  if (element.kind === 'offset') {
+    const reserve = genOffsetReserve(element, 'item', indent + '  ')
+    const write =
+      element.nullable ?
+        `if (item === null) w_.${element.type}(0)\n${indent}  else ${reserve}`
+      : reserve
+    return `${indent}for (const item of ${ref}) {\n${indent}  ${write}\n${indent}}`
+  }
   return `${indent}for (const item of ${ref}) {\n${indent}  ${genArrayElementWriter(field)}\n${indent}}`
 }
 
@@ -1064,6 +1087,7 @@ function genArrayElementWriter(field: ArrayDef): string {
   if (element.kind === 'flags') {
     return `w_.${typeToFn(element.type)}(item.value)`
   }
+  if (element.kind === 'offset') throw new Error('unreachable: offsets')
   return `write${element.name}(w_, item)`
 }
 
@@ -1101,7 +1125,7 @@ export function read${def.name}(r_: Reader): ${def.name} {
   switch (${lead}) {
 ${cases.join('\n')}
     default:
-      throw new Error(\`Unknown ${def.name} ${lead}: ${lead === 'format' ? `\${${lead}}` : `0x\${${lead}.toString(16).toUpperCase()}`}\`)
+      throw new Error(\`Unknown ${def.name} ${lead}: ${lead === 'format' ? `\${${lead}}` : `\${${useImport('toHex')}(${lead}, ${primitiveSize(def.versionType)})}`}\`)
   }
 }`
 }
@@ -1143,7 +1167,7 @@ function genNestedVersionedWriter(def: VersionedDef) {
   })
 
   return `\
-export function write${def.name}(w_: Writer, d_: ${def.name}): void {
+export function write${def.name}(w_: ${useImport('type Writer')}, d_: ${def.name}): void {
   switch (d_.${def.field}) {
 ${cases.join('\n')}
     default:
@@ -1172,7 +1196,7 @@ function formatLead(def: VersionedDef, value: number) {
 
 function formatVersionHex(value: number, type: PrimitiveType): string {
   const digits = primitiveSize(type) * 2
-  return `0x${value.toString(16).toUpperCase().padStart(digits, '0')}`
+  return `0x${value.toString(16).padStart(digits, '0')}`
 }
 
 // ---- Match generation -------------------------------------------------------
@@ -1220,7 +1244,7 @@ function genMatchWriter(def: MatchDef) {
   })
 
   return `\
-export function write${def.name}(w_: Writer, d_: ${def.name}): void {
+export function write${def.name}(w_: ${useImport('type Writer')}, d_: ${def.name}): void {
   switch (d_.type) {
 ${cases.join('\n')}
     default:
@@ -1386,7 +1410,7 @@ function genAdditiveWriter(def: AdditiveDef) {
   return `\
 export function write${def.name}(d_: ${def.name}): Uint8Array {
 ${sizeLines.join('\n')}
-  const w_ = new Writer(size)
+  const w_ = new ${useImport('Writer')}(size)
   w_.${typeToFn(def.versionType)}(d_.version)
 ${baseWrites.join('\n')}
 ${nestedIfs}
@@ -1457,7 +1481,7 @@ function genWholeCode(def: WholeDef) {
     field.kind === 'bytes' ?
       `  return d_`
     : `\
-  const w_ = new Writer(${computeWriterSize({ d: field }, 0)!.replace('d_.d.', 'd_.')})
+  const w_ = new ${useImport('Writer')}(${computeWriterSize({ d: field }, 0)!.replace('d_.d.', 'd_.')})
 ${genArrayWrite(field, 'd_', '  ')}
   return w_.toBuffer()`
   return `\
@@ -1509,7 +1533,10 @@ function fieldToTs(field: FieldDef | VersionedDef): string {
   if (field.kind === 'flags') return field.name
   if (field.kind === 'struct') return field.name
   if (field.kind === 'versioned') return field.name
-  if (field.kind === 'array') return `${fieldToTs(field.element)}[]`
+  if (field.kind === 'array') {
+    const element = fieldToTs(field.element)
+    return element.includes(' ') ? `(${element})[]` : `${element}[]`
+  }
   if (field.kind === 'offset') {
     return fieldToTs(field.target) + (field.nullable ? ' | null' : '')
   }
@@ -1527,7 +1554,7 @@ function fieldToTs(field: FieldDef | VersionedDef): string {
 function innerType(field: FieldDef | VersionedDef): FieldDef | VersionedDef {
   if (field.kind === 'offset') return innerType(field.target)
   if (field.kind === 'when') return innerType(field.field)
-  if (field.kind === 'array') return field.element
+  if (field.kind === 'array') return innerType(field.element)
   return field
 }
 
@@ -1554,7 +1581,7 @@ function typeToFn(type: PrimitiveType): string {
 }
 
 /** The size of an array element, or null if it varies. */
-function elementSize(el: PrimitiveDef | FlagsDef | StructDef): number | null {
+function elementSize(el: ArrayElement): number | null {
   if (el.kind !== 'struct') return primitiveSize(el.type)
   let size = 0
   for (const field of Object.values(el.fields)) {
@@ -1641,7 +1668,7 @@ function fieldSize(field: FieldDef): number {
 function formatValue(value: number | bigint | string): string {
   if (typeof value === 'bigint') return `${value}n`
   if (typeof value === 'string') return JSON.stringify(value)
-  if (value > 0xff) return `0x${value.toString(16).toUpperCase()}`
+  if (value > 0xff) return `0x${value.toString(16)}`
   return String(value)
 }
 
@@ -1667,4 +1694,24 @@ function primitiveSize(type: PrimitiveType): number {
     default:
       return 0
   }
+}
+
+/**
+ * Records that the generated code uses `name` from `@otfjs/buffer`, and
+ * returns the name to write into it, so the two can't drift apart.
+ */
+function useImport(name: BufferImport): string {
+  bufferImports.add(name)
+  return name.replace(/^type /, '')
+}
+
+/** What to import from `@otfjs/buffer`, sorted as the linter sorts it. */
+function genBufferImports(): string {
+  const names = ['type Reader']
+  // A Writer used as a value covers its use as a type
+  if (bufferImports.has('Writer')) names.push('Writer')
+  else if (bufferImports.has('type Writer')) names.push('type Writer')
+  if (bufferImports.has('toHex')) names.push('toHex')
+  const key = (name: string) => name.replace(/^type /, '').toLowerCase()
+  return names.sort((a, b) => key(a).localeCompare(key(b))).join(', ')
 }

@@ -230,7 +230,7 @@ export function readHeadTable(r_: Reader): HeadTable {
   const fontRevision = r_.u32()
   const checksumAdjustment = r_.u32()
   if (r_.u32() !== 0x5f0f3cf5) {
-    throw new Error('magicNumber: expected 0x5F0F3CF5')
+    throw new Error('magicNumber: expected 0x5f0f3cf5')
   }
   const flags = readHeadFlags(r_)
   const unitsPerEm = r_.u16()

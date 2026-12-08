@@ -211,8 +211,14 @@ export interface ArrayDef {
    * flag set.
    */
   count: string | ToEnd | LeadingCount | WhileFlag
-  element: PrimitiveDef | FlagsDef | StructDef
+  /**
+   * Offsets as elements point to structs, like COLR's layer list, and are
+   * relative to the table the array is in.
+   */
+  element: ArrayElement
 }
+
+export type ArrayElement = PrimitiveDef | FlagsDef | StructDef | OffsetDef
 
 /** What an offset points to. */
 export type OffsetTarget = StructDef | VersionedDef | ArrayDef | BytesDef
@@ -228,7 +234,8 @@ export type OffsetTarget = StructDef | VersionedDef | ArrayDef | BytesDef
  */
 export interface OffsetDef {
   kind: 'offset'
-  type: 'u16' | 'u32'
+  type: 'u16' | 'u24' | 'u32'
+  /** Given lazily to `s.offset*` for structs that point to themselves. */
   target: OffsetTarget
   /** Whether the offset can be 0, giving a null target. */
   nullable: boolean
@@ -453,16 +460,33 @@ export const s = {
 
   array(
     count: string | ToEnd | LeadingCount | WhileFlag,
-    element: PrimitiveDef | FlagsDef | StructDef,
+    element: ArrayElement,
   ): ArrayDef {
     return { kind: 'array', count, element }
   },
 
-  offset16(target: OffsetTarget, options?: OffsetOptions): OffsetDef {
+  /**
+   * An offset to `target`. Pass a function returning the target for one
+   * that isn't defined yet, like a paint pointing to other paints.
+   */
+  offset16(
+    target: OffsetTarget | (() => OffsetTarget),
+    options?: OffsetOptions,
+  ): OffsetDef {
     return offset('u16', target, options)
   },
 
-  offset32(target: OffsetTarget, options?: OffsetOptions): OffsetDef {
+  offset24(
+    target: OffsetTarget | (() => OffsetTarget),
+    options?: OffsetOptions,
+  ): OffsetDef {
+    return offset('u24', target, options)
+  },
+
+  offset32(
+    target: OffsetTarget | (() => OffsetTarget),
+    options?: OffsetOptions,
+  ): OffsetDef {
     return offset('u32', target, options)
   },
 
@@ -526,11 +550,22 @@ export const s = {
 }
 
 function offset(
-  type: 'u16' | 'u32',
-  target: OffsetTarget,
+  type: OffsetDef['type'],
+  target: OffsetTarget | (() => OffsetTarget),
   { nullable = false, length, doc }: OffsetOptions = {},
 ): OffsetDef {
-  return { kind: 'offset', type, target, nullable, length, doc }
+  return {
+    kind: 'offset',
+    type,
+    // A function is called when the generator first reads the target, so a
+    // struct can point to one defined after it, or to itself
+    get target() {
+      return typeof target === 'function' ? target() : target
+    },
+    nullable,
+    length,
+    doc,
+  }
 }
 
 function versioned(

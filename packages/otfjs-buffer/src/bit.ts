@@ -19,6 +19,14 @@ export function from2dot14(val: number) {
 }
 
 /**
+ * Convert a number to a 16.16 fixed point value, returned as a signed 32 bit
+ * integer. Values that round past the representable range are clamped.
+ */
+export function to16dot16(val: number) {
+  return clamp(Math.round(val * 65536), -0x80000000, 0x7fffffff)
+}
+
+/**
  * Convert a 16.16 fixed point value to a number. Accepts either a signed or
  * unsigned 32 bit integer.
  */

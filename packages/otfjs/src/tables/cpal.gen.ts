@@ -1,6 +1,6 @@
 // This file is auto-generated from src/tables/schema/cpal.ts.
 // Run `pnpm generate` to regenerate. Do not edit manually.
-import { type Reader, Writer } from '@otfjs/buffer'
+import { type Reader, toHex, Writer } from '@otfjs/buffer'
 
 export class PaletteType {
   value: number
@@ -119,9 +119,7 @@ export function readCpalTable(r_: Reader): CpalTable {
       }
     }
     default:
-      throw new Error(
-        `Unknown CpalTable version: 0x${version.toString(16).toUpperCase()}`,
-      )
+      throw new Error(`Unknown CpalTable version: ${toHex(version, 2)}`)
   }
 }
 
@@ -134,7 +132,7 @@ export function writeCpalTable(d_: CpalTable): Uint8Array {
         w_.u16(d_.numPaletteEntries)
         w_.u16(d_.colorRecordIndices.length)
         w_.u16(d_.colorRecords.length)
-        w_.offset32(() => {
+        w_.offset32((w_) => {
           for (const item of d_.colorRecords) {
             writeColorRecord(w_, item)
           }
@@ -150,7 +148,7 @@ export function writeCpalTable(d_: CpalTable): Uint8Array {
         w_.u16(d_.numPaletteEntries)
         w_.u16(d_.colorRecordIndices.length)
         w_.u16(d_.colorRecords.length)
-        w_.offset32(() => {
+        w_.offset32((w_) => {
           for (const item of d_.colorRecords) {
             writeColorRecord(w_, item)
           }
@@ -160,7 +158,7 @@ export function writeCpalTable(d_: CpalTable): Uint8Array {
           w_.u32(0)
         } else {
           const paletteTypes = d_.paletteTypes
-          w_.offset32(() => {
+          w_.offset32((w_) => {
             for (const item of paletteTypes) {
               w_.u32(item.value)
             }
@@ -170,7 +168,7 @@ export function writeCpalTable(d_: CpalTable): Uint8Array {
           w_.u32(0)
         } else {
           const paletteLabels = d_.paletteLabels
-          w_.offset32(() => {
+          w_.offset32((w_) => {
             w_.array('u16', paletteLabels)
           })
         }
@@ -178,7 +176,7 @@ export function writeCpalTable(d_: CpalTable): Uint8Array {
           w_.u32(0)
         } else {
           const paletteEntryLabels = d_.paletteEntryLabels
-          w_.offset32(() => {
+          w_.offset32((w_) => {
             w_.array('u16', paletteEntryLabels)
           })
         }
