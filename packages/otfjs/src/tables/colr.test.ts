@@ -2,7 +2,7 @@ import * as mat from '@bschlenk/mat'
 import { Writer } from '@otfjs/buffer'
 import { describe, expect, it } from 'vitest'
 
-import { ColorRecordType, CompositeMode, Extend } from '../enums.js'
+import { ColorRecordType, CompositeMode, Extend } from '../colr/colr.enums.js'
 import { getColorGlyph } from '../fns/get-color-glyph.js'
 import { hasColorGlyph } from '../fns/has-color-glyph.js'
 import { buildFont } from '../font-builder.js'
@@ -19,7 +19,7 @@ import {
 
 describe('COLR transform paints', () => {
   it('reads PaintTransform (12) in Affine2x3 field order', () => {
-    // xx, yx, xy, yy, dx, dy: a shear where x' = x + y.
+    // xx, xy, yx, yy, tx, ty: a shear where x' = x + y
     const m = transformOf(12, (w) => {
       w.u24(7) // the Affine2x3 follows this paint's 7 bytes
       for (const n of [1, 0, 1, 1, 0, 0]) w.i32(n * 0x10000)
@@ -131,11 +131,11 @@ describe('COLR table', () => {
             paint: { format: 10, glyphId: 5, paint: varSolid },
             transform: {
               xx: 2,
-              yx: 0,
               xy: 0,
+              yx: 0,
               yy: 2,
-              dx: 0.5,
-              dy: -10,
+              tx: 0.5,
+              ty: -10,
               varIndexBase: 1,
             },
           },

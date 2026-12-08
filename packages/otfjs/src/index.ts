@@ -1,6 +1,7 @@
 // Only `export *` from modules whose exports are all public API. Tables
 // aren't re-exported here: import them from `otfjs/tables/<name>`.
 export * from './canvas.js'
+export * from './colr/colr.enums.js'
 export type { TableMap } from './default-readers.js'
 export * from './enums.js'
 export * from './errors.js'

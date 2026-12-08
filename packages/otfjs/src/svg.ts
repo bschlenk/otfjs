@@ -2,7 +2,7 @@ import * as mat from '@bschlenk/mat'
 import * as vec from '@bschlenk/vec'
 
 import { rgbaToCss } from './color.js'
-import { ColorRecordType, CompositeMode, Extend } from './enums.js'
+import { ColorRecordType, CompositeMode, Extend } from './colr/colr.enums.js'
 import { getColorGlyph } from './fns/get-color-glyph.js'
 import { getGlyph } from './fns/get-glyph.js'
 import { getPalettes } from './fns/get-palettes.js'

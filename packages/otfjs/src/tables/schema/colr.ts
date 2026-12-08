@@ -30,7 +30,7 @@ const VarColorStop = s.struct('VarColorStop', {
   varIndexBase: s.u32(),
 })
 
-const extend = s.typed(s.u8(), 'Extend', '../enums.js')
+const extend = s.typed(s.u8(), 'Extend', '../colr/colr.enums.js')
 
 const ColorLine = s.struct('ColorLine', {
   extend,
@@ -44,13 +44,16 @@ const VarColorLine = s.struct('VarColorLine', {
   colorStops: s.array('numStops', VarColorStop),
 })
 
+// Named as @bschlenk/mat names them, so an Affine2x3 is a `mat.Matrix`.
+// The spec calls them xx, yx, xy, yy, dx, dy: its yx, the y of the
+// transformed x axis, is mat's xy, and its dx and dy are mat's tx and ty.
 const affine = {
   xx: s.f16dot16(),
-  yx: s.f16dot16(),
   xy: s.f16dot16(),
+  yx: s.f16dot16(),
   yy: s.f16dot16(),
-  dx: s.f16dot16(),
-  dy: s.f16dot16(),
+  tx: s.f16dot16(),
+  ty: s.f16dot16(),
 }
 
 const Affine2x3 = s.struct('Affine2x3', affine)
@@ -215,7 +218,7 @@ export const Paint = s.format('Paint', s.u8(), {
   31: PaintVarSkewAroundCenter,
   32: s.struct('PaintComposite', {
     sourcePaint: paint,
-    compositeMode: s.typed(s.u8(), 'CompositeMode', '../enums.js'),
+    compositeMode: s.typed(s.u8(), 'CompositeMode', '../colr/colr.enums.js'),
     backdropPaint: paint,
   }),
 })
@@ -238,20 +241,16 @@ const LayerList = s.struct('LayerList', {
   paints: s.array('numLayers', s.offset32(Paint)),
 })
 
+const clipBox = {
+  xMin: s.i16(),
+  yMin: s.i16(),
+  xMax: s.i16(),
+  yMax: s.i16(),
+}
+
 const ClipBox = s.format('ClipBox', s.u8(), {
-  1: s.struct('ClipBoxFixed', {
-    xMin: s.i16(),
-    yMin: s.i16(),
-    xMax: s.i16(),
-    yMax: s.i16(),
-  }),
-  2: s.struct('ClipBoxVar', {
-    xMin: s.i16(),
-    yMin: s.i16(),
-    xMax: s.i16(),
-    yMax: s.i16(),
-    varIndexBase: s.u32(),
-  }),
+  1: s.struct('ClipBoxFixed', clipBox),
+  2: s.struct('ClipBoxVar', { ...clipBox, varIndexBase: s.u32() }),
 })
 
 const Clip = s.struct('Clip', {
@@ -315,7 +314,11 @@ const ItemVariationData = s.struct('ItemVariationData', {
   // itemCount rows of deltas: wordCount words, then bytes, or longs then
   // words with longWords
   deltaSets: s.bytes(
-    'itemCount * (wordDeltaCount.longWords ? wordDeltaCount.wordCount * 4 + (regionIndexCount - wordDeltaCount.wordCount) * 2 : wordDeltaCount.wordCount * 2 + (regionIndexCount - wordDeltaCount.wordCount))',
+    'itemCount * (wordDeltaCount.longWords' +
+      ' ? wordDeltaCount.wordCount * 4' +
+      ' + (regionIndexCount - wordDeltaCount.wordCount) * 2' +
+      ' : wordDeltaCount.wordCount * 2' +
+      ' + (regionIndexCount - wordDeltaCount.wordCount))',
   ),
 })
 

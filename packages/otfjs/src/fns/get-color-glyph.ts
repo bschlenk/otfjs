@@ -1,8 +1,8 @@
 import * as mat from '@bschlenk/mat'
 import * as vec from '@bschlenk/vec'
 
+import { ColorRecordType } from '../colr/colr.enums.js'
 import { type ColrIndex, getColrIndex } from '../colr/colr-index.js'
-import { ColorRecordType } from '../enums.js'
 import type { FontHandle } from '../font-handle.js'
 import type { Paint } from '../tables/colr.js'
 import type { ColorLayer, ColorRecordPropsMap } from '../types.js'
@@ -12,7 +12,9 @@ import type { ColorLayer, ColorRecordPropsMap } from '../types.js'
  * fills, glyphs, transforms and composites. Null if it has none.
  *
  * Variable paints are read at the font's default instance, ignoring their
- * deltas. Sweep gradients aren't supported, and throw.
+ * deltas.
+ *
+ * TODO: sweep gradients aren't implemented yet, and throw.
  */
 export function getColorGlyph(
   font: FontHandle,
@@ -107,10 +109,8 @@ function visit(index: ColrIndex, paint: Paint): ColorLayer[] {
       return colorGlyph(index, paint.glyphId) ?? []
 
     case 12:
-    case 13: {
-      const { xx, yx, xy, yy, dx, dy } = paint.transform
-      return transform(index, paint.paint, mat.mat(xx, yx, xy, yy, dx, dy))
-    }
+    case 13:
+      return transform(index, paint.paint, paint.transform)
 
     case 14:
     case 15:

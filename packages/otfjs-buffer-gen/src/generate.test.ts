@@ -295,7 +295,7 @@ describe('generate', () => {
     expect(gen({ Table })).toMatchInlineSnapshot(`
       "// This file is auto-generated from schema.ts.
       // Run \`pnpm generate\` to regenerate. Do not edit manually.
-      import { type Reader, Writer } from '@otfjs/buffer'
+      import { type Reader, toHex, Writer } from '@otfjs/buffer'
 
       export interface Table1 {
         version: 0x0001
@@ -328,7 +328,7 @@ describe('generate', () => {
             }
           }
           default:
-            throw new Error(\`Unknown Table version: 0x\${version.toString(16).toUpperCase()}\`)
+            throw new Error(\`Unknown Table version: \${toHex(version, 2)}\`)
         }
       }
 

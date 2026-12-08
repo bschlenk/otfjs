@@ -409,16 +409,22 @@ function layOut(edges: Edge[]): TargetNode[] {
 
   const order: TargetNode[] = []
   const stack: TargetNode[] = []
+  const ready: TargetNode[] = []
   const place = (edges: Edge[]) => {
     for (const { target } of edges) {
       parents.set(target, parents.get(target)! - 1)
     }
-    // Targets now ready, in the order they're first pointed to
-    const ready = new Set<TargetNode>()
+    // Targets now ready, in the order they're first pointed to. Marking
+    // each one -1 skips the rest of the offsets to it.
+    ready.length = 0
     for (const { target } of edges) {
-      if (parents.get(target) === 0) ready.add(target)
+      if (parents.get(target) === 0) {
+        parents.set(target, -1)
+        ready.push(target)
+      }
     }
-    stack.push(...[...ready].reverse())
+    // Pushed last first, so the first is popped next
+    for (let i = ready.length - 1; i >= 0; --i) stack.push(ready[i])
   }
 
   place(edges)

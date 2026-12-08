@@ -1,6 +1,6 @@
 // This file is auto-generated from src/tables/schema/maxp.ts.
 // Run `pnpm generate` to regenerate. Do not edit manually.
-import { type Reader, Writer } from '@otfjs/buffer'
+import { type Reader, toHex, Writer } from '@otfjs/buffer'
 
 export interface MaxpTable05 {
   version: 0x00005000
@@ -86,9 +86,7 @@ export function readMaxpTable(r_: Reader): MaxpTable {
       }
     }
     default:
-      throw new Error(
-        `Unknown MaxpTable version: 0x${version.toString(16).toUpperCase()}`,
-      )
+      throw new Error(`Unknown MaxpTable version: ${toHex(version, 4)}`)
   }
 }
 

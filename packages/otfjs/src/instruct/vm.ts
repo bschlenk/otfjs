@@ -1,4 +1,5 @@
 import * as vec from '@bschlenk/vec'
+import { toHex } from '@otfjs/buffer'
 
 import type { FontHandle } from '../font-handle.js'
 import { emptyGlyf } from '../glyf/glyf.utils.js'
@@ -9,7 +10,7 @@ import { MaxpTable10, MaxpTableReader } from '../tables/maxp.js'
 import { PrepTableReader } from '../tables/prep.js'
 import type { GlyfSimple, Point } from '../types.js'
 import { symmetricCeil, symmetricFloor, symmetricRound } from '../utils/math.js'
-import { assert, debug, error, range, toHex } from '../utils/utils.js'
+import { assert, debug, error, range } from '../utils/utils.js'
 import { disassemble } from './disassemble.js'
 import { GetinfoSelector } from './getinfo.gen.js'
 import {

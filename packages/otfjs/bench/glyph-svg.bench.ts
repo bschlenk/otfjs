@@ -50,7 +50,8 @@ for (const name of FONTS) {
       () => {
         let points = 0
         for (const glyph of new Font(data).glyphs()) {
-          points += glyph.points.length
+          // All the fonts here are TrueType, but CFF glyphs have no points
+          if (glyph.type === 'simple') points += glyph.points.length
         }
         return void points
       },

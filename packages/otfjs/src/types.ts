@@ -1,7 +1,7 @@
 import type { Matrix } from '@bschlenk/mat'
 import type { Vector } from '@bschlenk/vec'
 
-import type { ColorRecordType, CompositeMode, Extend } from './enums.js'
+import type { ColorRecordType, CompositeMode, Extend } from './colr/colr.enums.js'
 import type { ColorStop } from './tables/colr.gen.js'
 import type { GlyfSimple } from './tables/glyf.gen.js'
 

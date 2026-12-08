@@ -161,10 +161,17 @@ export function generate(
 
   const body = blocks.join('\n\n')
   // flags-only schemas don't use a Writer
-  const imports =
-    body.includes('new Writer(') ? 'type Reader, Writer'
-    : body.includes('w_: Writer') ? 'type Reader, type Writer'
-    : 'type Reader'
+  const imports = [
+    'type Reader',
+    body.includes('new Writer(') ? 'Writer'
+    : body.includes('w_: Writer') ? 'type Writer'
+    : null,
+    body.includes('toHex(') ? 'toHex' : null,
+  ]
+    .filter((name) => name !== null)
+    // Sorted by name, as the linter sorts imports
+    .sort((a, b) => importName(a).localeCompare(importName(b)))
+    .join(', ')
 
   return (
     generatedHeader(sourceFile) +
@@ -1123,7 +1130,7 @@ export function read${def.name}(r_: Reader): ${def.name} {
   switch (${lead}) {
 ${cases.join('\n')}
     default:
-      throw new Error(\`Unknown ${def.name} ${lead}: ${lead === 'format' ? `\${${lead}}` : `0x\${${lead}.toString(16).toUpperCase()}`}\`)
+      throw new Error(\`Unknown ${def.name} ${lead}: ${lead === 'format' ? `\${${lead}}` : `\${toHex(${lead}, ${primitiveSize(def.versionType)})}`}\`)
   }
 }`
 }
@@ -1194,7 +1201,7 @@ function formatLead(def: VersionedDef, value: number) {
 
 function formatVersionHex(value: number, type: PrimitiveType): string {
   const digits = primitiveSize(type) * 2
-  return `0x${value.toString(16).toUpperCase().padStart(digits, '0')}`
+  return `0x${value.toString(16).padStart(digits, '0')}`
 }
 
 // ---- Match generation -------------------------------------------------------
@@ -1666,7 +1673,7 @@ function fieldSize(field: FieldDef): number {
 function formatValue(value: number | bigint | string): string {
   if (typeof value === 'bigint') return `${value}n`
   if (typeof value === 'string') return JSON.stringify(value)
-  if (value > 0xff) return `0x${value.toString(16).toUpperCase()}`
+  if (value > 0xff) return `0x${value.toString(16)}`
   return String(value)
 }
 
@@ -1692,4 +1699,8 @@ function primitiveSize(type: PrimitiveType): number {
     default:
       return 0
   }
+}
+
+function importName(specifier: string) {
+  return specifier.replace(/^type /, '').toLowerCase()
 }

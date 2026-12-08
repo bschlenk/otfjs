@@ -1,8 +1,8 @@
 // This file is auto-generated from src/tables/schema/colr.ts.
 // Run `pnpm generate` to regenerate. Do not edit manually.
-import { type Reader, Writer } from '@otfjs/buffer'
+import { type Reader, toHex, Writer } from '@otfjs/buffer'
 
-import type { CompositeMode, Extend } from '../enums.js'
+import type { CompositeMode, Extend } from '../colr/colr.enums.js'
 
 export class EntryFormat {
   value: number
@@ -175,9 +175,7 @@ export function readColrTable(r_: Reader): ColrTable {
       }
     }
     default:
-      throw new Error(
-        `Unknown ColrTable version: 0x${version.toString(16).toUpperCase()}`,
-      )
+      throw new Error(`Unknown ColrTable version: ${toHex(version, 2)}`)
   }
 }
 
@@ -1490,77 +1488,77 @@ export function writeVarColorStop(w_: Writer, d_: VarColorStop): void {
 
 export interface Affine2x3 {
   xx: number
-  yx: number
   xy: number
+  yx: number
   yy: number
-  dx: number
-  dy: number
+  tx: number
+  ty: number
 }
 
 export function readAffine2x3(r_: Reader): Affine2x3 {
   const xx = r_.f16dot16()
-  const yx = r_.f16dot16()
   const xy = r_.f16dot16()
+  const yx = r_.f16dot16()
   const yy = r_.f16dot16()
-  const dx = r_.f16dot16()
-  const dy = r_.f16dot16()
+  const tx = r_.f16dot16()
+  const ty = r_.f16dot16()
 
   return {
     xx,
-    yx,
     xy,
+    yx,
     yy,
-    dx,
-    dy,
+    tx,
+    ty,
   }
 }
 
 export function writeAffine2x3(w_: Writer, d_: Affine2x3): void {
   w_.f16dot16(d_.xx)
-  w_.f16dot16(d_.yx)
   w_.f16dot16(d_.xy)
+  w_.f16dot16(d_.yx)
   w_.f16dot16(d_.yy)
-  w_.f16dot16(d_.dx)
-  w_.f16dot16(d_.dy)
+  w_.f16dot16(d_.tx)
+  w_.f16dot16(d_.ty)
 }
 
 export interface VarAffine2x3 {
   xx: number
-  yx: number
   xy: number
+  yx: number
   yy: number
-  dx: number
-  dy: number
+  tx: number
+  ty: number
   varIndexBase: number
 }
 
 export function readVarAffine2x3(r_: Reader): VarAffine2x3 {
   const xx = r_.f16dot16()
-  const yx = r_.f16dot16()
   const xy = r_.f16dot16()
+  const yx = r_.f16dot16()
   const yy = r_.f16dot16()
-  const dx = r_.f16dot16()
-  const dy = r_.f16dot16()
+  const tx = r_.f16dot16()
+  const ty = r_.f16dot16()
   const varIndexBase = r_.u32()
 
   return {
     xx,
-    yx,
     xy,
+    yx,
     yy,
-    dx,
-    dy,
+    tx,
+    ty,
     varIndexBase,
   }
 }
 
 export function writeVarAffine2x3(w_: Writer, d_: VarAffine2x3): void {
   w_.f16dot16(d_.xx)
-  w_.f16dot16(d_.yx)
   w_.f16dot16(d_.xy)
+  w_.f16dot16(d_.yx)
   w_.f16dot16(d_.yy)
-  w_.f16dot16(d_.dx)
-  w_.f16dot16(d_.dy)
+  w_.f16dot16(d_.tx)
+  w_.f16dot16(d_.ty)
   w_.u32(d_.varIndexBase)
 }
 

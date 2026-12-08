@@ -7,7 +7,7 @@ import type { TableReader } from '../table-reader.js'
 import type { TableWriter } from '../table-writer.js'
 import { type ColrTable, readColrTable, writeColrTable } from './colr.gen.js'
 
-export { CompositeMode } from '../enums.js'
+export { CompositeMode } from '../colr/colr.enums.js'
 export * from './colr.gen.js'
 
 export const ColrTag = 'COLR'
