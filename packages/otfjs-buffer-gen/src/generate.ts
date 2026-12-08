@@ -29,6 +29,12 @@ interface MoreFlag {
   bit: number
 }
 
+/** Names the generated code can use from `@otfjs/buffer`. */
+type BufferImport = 'Writer' | 'type Writer' | 'toHex'
+
+/** What the module being generated uses, collected by `useImport`. */
+let bufferImports = new Set<BufferImport>()
+
 /**
  * Generates the TypeScript for one schema module: interfaces, readers and
  * writers for every schema value it exports. Returns null if the module
@@ -38,6 +44,7 @@ export function generate(
   module: Record<string, unknown>,
   sourceFile: string,
 ): string | null {
+  bufferImports = new Set()
   const flagsDefs: FlagsDef[] = []
   const structDefs: StructDef[] = []
   const versionedDefs: VersionedDef[] = []
@@ -160,15 +167,10 @@ export function generate(
   }
 
   const body = blocks.join('\n\n')
-  // flags-only schemas don't use a Writer
-  const imports =
-    body.includes('new Writer(') ? 'type Reader, Writer'
-    : body.includes('w_: Writer') ? 'type Reader, type Writer'
-    : 'type Reader'
 
   return (
     generatedHeader(sourceFile) +
-    `import { ${imports} } from '@otfjs/buffer'\n` +
+    `import { ${genBufferImports()} } from '@otfjs/buffer'\n` +
     genTypeImports([
       ...structDefs.map((d) => d.fields),
       ...versionedDefs.flatMap((d) => d.variants.map((v) => v.struct.fields)),
@@ -870,7 +872,7 @@ function lengthPosition(
 function genWriterInit(fields: Record<string, FieldDef>, baseSize: number) {
   // The size of offset targets isn't known up front
   const size = hasOffsets(fields) ? null : computeWriterSize(fields, baseSize)
-  return size === null ? `new Writer()` : `new Writer(${size})`
+  return `new ${useImport('Writer')}(${size ?? ''})`
 }
 
 /**
@@ -901,7 +903,7 @@ function genNestedStructWriter(def: StructDef, more?: MoreFlag) {
   assertNoDefaults(def.name, def.fields)
   const params = more ? `, more_: boolean` : ''
   return `\
-export function write${def.name}(w_: Writer, d_: ${def.name}${params}): void {
+export function write${def.name}(w_: ${useImport('type Writer')}, d_: ${def.name}${params}): void {
 ${genStructWrite(def.fields, '  ', false, undefined, more).join('\n')}
 }`
 }
@@ -1123,7 +1125,7 @@ export function read${def.name}(r_: Reader): ${def.name} {
   switch (${lead}) {
 ${cases.join('\n')}
     default:
-      throw new Error(\`Unknown ${def.name} ${lead}: ${lead === 'format' ? `\${${lead}}` : `0x\${${lead}.toString(16)}`}\`)
+      throw new Error(\`Unknown ${def.name} ${lead}: ${lead === 'format' ? `\${${lead}}` : `\${${useImport('toHex')}(${lead}, ${primitiveSize(def.versionType)})}`}\`)
   }
 }`
 }
@@ -1165,7 +1167,7 @@ function genNestedVersionedWriter(def: VersionedDef) {
   })
 
   return `\
-export function write${def.name}(w_: Writer, d_: ${def.name}): void {
+export function write${def.name}(w_: ${useImport('type Writer')}, d_: ${def.name}): void {
   switch (d_.${def.field}) {
 ${cases.join('\n')}
     default:
@@ -1242,7 +1244,7 @@ function genMatchWriter(def: MatchDef) {
   })
 
   return `\
-export function write${def.name}(w_: Writer, d_: ${def.name}): void {
+export function write${def.name}(w_: ${useImport('type Writer')}, d_: ${def.name}): void {
   switch (d_.type) {
 ${cases.join('\n')}
     default:
@@ -1408,7 +1410,7 @@ function genAdditiveWriter(def: AdditiveDef) {
   return `\
 export function write${def.name}(d_: ${def.name}): Uint8Array {
 ${sizeLines.join('\n')}
-  const w_ = new Writer(size)
+  const w_ = new ${useImport('Writer')}(size)
   w_.${typeToFn(def.versionType)}(d_.version)
 ${baseWrites.join('\n')}
 ${nestedIfs}
@@ -1479,7 +1481,7 @@ function genWholeCode(def: WholeDef) {
     field.kind === 'bytes' ?
       `  return d_`
     : `\
-  const w_ = new Writer(${computeWriterSize({ d: field }, 0)!.replace('d_.d.', 'd_.')})
+  const w_ = new ${useImport('Writer')}(${computeWriterSize({ d: field }, 0)!.replace('d_.d.', 'd_.')})
 ${genArrayWrite(field, 'd_', '  ')}
   return w_.toBuffer()`
   return `\
@@ -1692,4 +1694,24 @@ function primitiveSize(type: PrimitiveType): number {
     default:
       return 0
   }
+}
+
+/**
+ * Records that the generated code uses `name` from `@otfjs/buffer`, and
+ * returns the name to write into it, so the two can't drift apart.
+ */
+function useImport(name: BufferImport): string {
+  bufferImports.add(name)
+  return name.replace(/^type /, '')
+}
+
+/** What to import from `@otfjs/buffer`, sorted as the linter sorts it. */
+function genBufferImports(): string {
+  const names = ['type Reader']
+  // A Writer used as a value covers its use as a type
+  if (bufferImports.has('Writer')) names.push('Writer')
+  else if (bufferImports.has('type Writer')) names.push('type Writer')
+  if (bufferImports.has('toHex')) names.push('toHex')
+  const key = (name: string) => name.replace(/^type /, '').toLowerCase()
+  return names.sort((a, b) => key(a).localeCompare(key(b))).join(', ')
 }

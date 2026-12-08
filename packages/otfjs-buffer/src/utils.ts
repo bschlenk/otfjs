@@ -69,3 +69,14 @@ export function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   }
   return out
 }
+
+/** `n` as lowercase hex, like `0x0001`, padded to `bytes` bytes. */
+export function toHex(n: number, bytes = 4) {
+  let h = n.toString(16)
+  let neg = false
+  if (h.startsWith('-')) {
+    h = h.slice(1)
+    neg = true
+  }
+  return `0x${h.padStart(bytes * 2, neg ? '1' : '0')}`
+}
