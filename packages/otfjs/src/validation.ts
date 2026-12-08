@@ -1,13 +1,8 @@
-import {
-  asDataView,
-  asUint8Array,
-  computeChecksum,
-  toHex,
-} from '@otfjs/buffer'
+import { asDataView, asUint8Array, computeChecksum } from '@otfjs/buffer'
 
 import { SfntVersion } from './enums.js'
 import type { Header, TableRecord } from './header.js'
-import { getAlignPadding } from './utils/utils.js'
+import { getAlignPadding, toHex } from './utils/utils.js'
 
 export function validateHeader(header: Header) {
   const errors: string[] = []

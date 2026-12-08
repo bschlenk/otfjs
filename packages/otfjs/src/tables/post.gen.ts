@@ -1,6 +1,6 @@
 // This file is auto-generated from src/tables/schema/post.ts.
 // Run `pnpm generate` to regenerate. Do not edit manually.
-import { type Reader, toHex, Writer } from '@otfjs/buffer'
+import { type Reader, Writer } from '@otfjs/buffer'
 
 export interface PostTable01 {
   version: 0x00010000
@@ -135,7 +135,7 @@ export function readPostTable(r_: Reader): PostTable {
       }
     }
     default:
-      throw new Error(`Unknown PostTable version: ${toHex(version, 4)}`)
+      throw new Error(`Unknown PostTable version: 0x${version.toString(16)}`)
   }
 }
 

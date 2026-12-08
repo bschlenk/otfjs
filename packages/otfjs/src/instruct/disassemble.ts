@@ -1,5 +1,4 @@
-import { toHex } from '@otfjs/buffer'
-
+import { toHex } from '../utils/utils.js'
 import { Opcode } from './opcode.js'
 
 interface Instruction {

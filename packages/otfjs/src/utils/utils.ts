@@ -1,5 +1,15 @@
 export const EMPTY_U8_ARRAY: Uint8Array = new Uint8Array(0)
 
+export function toHex(n: number, bytes = 4) {
+  let h = n.toString(16)
+  let neg = false
+  if (h.startsWith('-')) {
+    h = h.slice(1)
+    neg = true
+  }
+  return `0x${h.padStart(bytes * 2, neg ? '1' : '0')}`
+}
+
 export function range<T>(n: number, fn: (i: number) => T): T[] {
   return Array.from({ length: n }, (_, i) => fn(i))
 }

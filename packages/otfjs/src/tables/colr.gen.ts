@@ -1,6 +1,6 @@
 // This file is auto-generated from src/tables/schema/colr.ts.
 // Run `pnpm generate` to regenerate. Do not edit manually.
-import { type Reader, toHex, Writer } from '@otfjs/buffer'
+import { type Reader, Writer } from '@otfjs/buffer'
 
 import type { CompositeMode, Extend } from '../colr/colr.enums.js'
 
@@ -175,7 +175,7 @@ export function readColrTable(r_: Reader): ColrTable {
       }
     }
     default:
-      throw new Error(`Unknown ColrTable version: ${toHex(version, 2)}`)
+      throw new Error(`Unknown ColrTable version: 0x${version.toString(16)}`)
   }
 }
 

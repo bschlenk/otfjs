@@ -554,14 +554,18 @@ function offset(
   target: OffsetTarget | (() => OffsetTarget),
   { nullable = false, length, doc }: OffsetOptions = {},
 ): OffsetDef {
-  const def = { kind: 'offset', type, nullable, length, doc } as OffsetDef
-  // A function is called when the target is first needed, so a struct can
-  // point to one defined after it, or to itself
-  Object.defineProperty(def, 'target', {
-    enumerable: true,
-    get: () => (typeof target === 'function' ? target() : target),
-  })
-  return def
+  return {
+    kind: 'offset',
+    type,
+    // A function is called when the generator first reads the target, so a
+    // struct can point to one defined after it, or to itself
+    get target() {
+      return typeof target === 'function' ? target() : target
+    },
+    nullable,
+    length,
+    doc,
+  }
 }
 
 function versioned(

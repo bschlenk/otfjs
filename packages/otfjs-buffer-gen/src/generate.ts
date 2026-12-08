@@ -161,17 +161,10 @@ export function generate(
 
   const body = blocks.join('\n\n')
   // flags-only schemas don't use a Writer
-  const imports = [
-    'type Reader',
-    body.includes('new Writer(') ? 'Writer'
-    : body.includes('w_: Writer') ? 'type Writer'
-    : null,
-    body.includes('toHex(') ? 'toHex' : null,
-  ]
-    .filter((name) => name !== null)
-    // Sorted by name, as the linter sorts imports
-    .sort((a, b) => importName(a).localeCompare(importName(b)))
-    .join(', ')
+  const imports =
+    body.includes('new Writer(') ? 'type Reader, Writer'
+    : body.includes('w_: Writer') ? 'type Reader, type Writer'
+    : 'type Reader'
 
   return (
     generatedHeader(sourceFile) +
@@ -1130,7 +1123,7 @@ export function read${def.name}(r_: Reader): ${def.name} {
   switch (${lead}) {
 ${cases.join('\n')}
     default:
-      throw new Error(\`Unknown ${def.name} ${lead}: ${lead === 'format' ? `\${${lead}}` : `\${toHex(${lead}, ${primitiveSize(def.versionType)})}`}\`)
+      throw new Error(\`Unknown ${def.name} ${lead}: ${lead === 'format' ? `\${${lead}}` : `0x\${${lead}.toString(16)}`}\`)
   }
 }`
 }
@@ -1699,8 +1692,4 @@ function primitiveSize(type: PrimitiveType): number {
     default:
       return 0
   }
-}
-
-function importName(specifier: string) {
-  return specifier.replace(/^type /, '').toLowerCase()
 }

@@ -1,7 +1,7 @@
-import { toHex } from '@otfjs/buffer'
 import { describe, expect, it } from 'vitest'
 
 import { from26dot6, to26dot6 } from '../bit.js'
+import { toHex } from '../utils.js'
 
 describe('bit', () => {
   describe('to26dot6()', () => {
