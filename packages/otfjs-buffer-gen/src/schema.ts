@@ -124,15 +124,19 @@ export interface CustomDef {
 }
 
 /**
- * An array or bytes present only when `cond` is true. `cond` is a
- * JavaScript expression in which `$name` is the struct's field `name`,
- * which must come before this one. When it's false, readers give an empty
- * array or bytes, and writers write nothing, and throw if it isn't empty.
+ * A field present only when `cond` is true. `cond` is a JavaScript
+ * expression in which `$name` is the struct's field `name`, which must come
+ * before this one, or one of its args.
+ *
+ * When it's false, readers give an empty array or bytes for those, and
+ * leave other fields out: they're optional in the interface. Writers write
+ * nothing, and throw if the field isn't empty or left out. When it's true,
+ * writers throw if a field other than an array or bytes is left out.
  */
 export interface WhenDef {
   kind: 'when'
   cond: string
-  field: ArrayDef | BytesDef
+  field: Exclude<FieldDef, WhenDef>
 }
 
 /**
@@ -166,12 +170,22 @@ export interface StructDef {
   name: string
   fields: Record<string, FieldDef>
   /**
-   * Values the reader needs that aren't stored in the struct, usually from
-   * other tables, like hmtx's `numberOfHMetrics` from hhea. The reader takes
-   * them as parameters, in this order, and array counts can refer to them.
-   * Only supported in top-level structs.
+   * Values the struct needs that aren't stored in it. Top-level structs get
+   * them from other tables, like hmtx's `numberOfHMetrics` from hhea: the
+   * reader takes them as parameters, in this order, and array counts can
+   * refer to them.
+   *
+   * Nested structs get them from the struct that uses them, through
+   * `s.with`, like a ValueRecord's `valueFormat`. Their readers and writers
+   * both take them, and counts and conditions can refer to them, as `$name`
+   * in conditions. Writers prefix args they don't use with `_`.
    */
-  args?: Record<string, PrimitiveDef>
+  args?: Record<string, PrimitiveDef | FlagsDef>
+  /**
+   * The args a nested struct is given where it's used, as expressions like
+   * conditions, over the using struct's fields and args. Set by `s.with`.
+   */
+  passed?: Record<string, string>
 }
 
 export interface VersionedVariant {
@@ -186,8 +200,11 @@ export interface VersionedVariant {
 export interface VersionedDef {
   kind: 'versioned'
   name: string
-  /** The name of the leading field. */
-  field: 'version' | 'format'
+  /**
+   * The name of the leading field. A `version` is written as hex, and any
+   * other field, like `format` or GPOS's `lookupType`, as a number.
+   */
+  field: string
   versionType: PrimitiveType
   variants: VersionedVariant[]
 }
@@ -199,9 +216,11 @@ export interface ArrayDef {
    * an arithmetic expression over them (`'numGlyphs - numberOfHMetrics'`),
    * or `s.toEnd`.
    *
-   * A count that is just the name of a field is left out of the struct's
-   * interface, and writers write the array's length in its place. Fields an
-   * expression refers to are kept, and written as given.
+   * A count that is just the name of a field, or the name plus or minus a
+   * number (`'glyphCount - 1'`), is left out of the struct's interface, and
+   * writers write it from the array's length. Fields other expressions
+   * refer to are kept, and written as given. Writers check that arrays
+   * counted by an arg have that many elements.
    *
    * Expressions can also use the flags of a flags field, and the
    * conditional operator: `'flags.scaled ? 1 : 0'`.
@@ -220,8 +239,12 @@ export interface ArrayDef {
 
 export type ArrayElement = PrimitiveDef | FlagsDef | StructDef | OffsetDef
 
-/** What an offset points to. */
-export type OffsetTarget = StructDef | VersionedDef | ArrayDef | BytesDef
+/**
+ * What an offset points to. A custom target is read by its reader from
+ * where the offset points, and written by its writer as a table.
+ */
+export type OffsetTarget =
+  StructDef | VersionedDef | ArrayDef | BytesDef | CustomDef
 
 /**
  * An offset to a struct, an array or a block of bytes. The struct's
@@ -244,6 +267,14 @@ export interface OffsetDef {
    * for targets that are bytes. Writers derive it from the target.
    */
   length?: string
+  /**
+   * Whether the target is laid out on its own, followed by everything it
+   * points to, rather than with the rest of the table's targets. Its
+   * targets aren't shared with the rest of the table. For subtables behind
+   * 32-bit offsets, like GPOS's extension subtables, whose 16-bit offsets
+   * must still reach their own targets.
+   */
+  separate: boolean
   doc?: string
 }
 
@@ -256,6 +287,7 @@ export interface CustomOptions {
 export interface OffsetOptions {
   nullable?: boolean
   length?: string
+  separate?: boolean
   doc?: string
 }
 
@@ -328,6 +360,7 @@ export type FieldDef =
   | BytesDef
   | FlagsDef
   | StructDef
+  | VersionedDef
   | ArrayDef
   | OffsetDef
   | LengthDef
@@ -394,7 +427,7 @@ export const s = {
   },
 
   /** A field present only when `cond` is true. See `WhenDef`. */
-  when(cond: string, field: ArrayDef | BytesDef): WhenDef {
+  when(cond: string, field: Exclude<FieldDef, WhenDef>): WhenDef {
     return { kind: 'when', cond, field }
   },
 
@@ -445,9 +478,18 @@ export const s = {
   struct(
     name: string,
     fields: Record<string, FieldDef>,
-    options?: { args?: Record<string, PrimitiveDef> },
+    options?: { args?: Record<string, PrimitiveDef | FlagsDef> },
   ): StructDef {
     return { kind: 'struct', name, fields, ...options }
+  },
+
+  /**
+   * `struct`, given its args where it's used, as expressions over the
+   * using struct's fields and args: `s.with(ValueRecord, { valueFormat:
+   * '$valueFormat1' })`. See `StructDef.args`.
+   */
+  with(struct: StructDef, passed: Record<string, string>): StructDef {
+    return { ...struct, passed }
   },
 
   flags(
@@ -502,13 +544,17 @@ export const s = {
     return versioned('version', name, type, variants)
   },
 
-  /** Like `versioned`, dispatching on a leading `format` field. */
+  /**
+   * Like `versioned`, dispatching on a leading `format` field, or the field
+   * named `field`, like GPOS's `lookupType`.
+   */
   format(
     name: string,
     type: PrimitiveDef,
     variants: Record<number, StructDef>,
+    { field = 'format' }: { field?: string } = {},
   ): VersionedDef {
-    return versioned('format', name, type, variants)
+    return versioned(field, name, type, variants)
   },
 
   /**
@@ -552,7 +598,7 @@ export const s = {
 function offset(
   type: OffsetDef['type'],
   target: OffsetTarget | (() => OffsetTarget),
-  { nullable = false, length, doc }: OffsetOptions = {},
+  { nullable = false, length, separate = false, doc }: OffsetOptions = {},
 ): OffsetDef {
   return {
     kind: 'offset',
@@ -564,6 +610,7 @@ function offset(
     },
     nullable,
     length,
+    separate,
     doc,
   }
 }
