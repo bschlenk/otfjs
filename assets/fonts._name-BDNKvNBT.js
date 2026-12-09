@@ -1,0 +1,1 @@
+import{R as t,j as n}from"./index-7zSjT8_m.js";import{b as e}from"./font-view-C_2nt-Kb.js";import"./vec-BH0zz4sk.js";function a(){const o=t.useLoaderData();return n.jsx(e,{font:o})}export{a as component};
