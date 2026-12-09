@@ -9,6 +9,7 @@ import type {
   FlagsDef,
   MatchDef,
   OffsetDef,
+  OffsetTarget,
   PrimitiveDef,
   PrimitiveType,
   SelectDef,
@@ -27,6 +28,18 @@ import type {
 interface MoreFlag {
   field: string
   bit: number
+}
+
+/** A schema value a module can export, which gets generated code. */
+type SchemaValue =
+  StructDef | FlagsDef | VersionedDef | AdditiveDef | WholeDef | MatchDef
+
+/**
+ * A module's schema values, by kind. A new kind doesn't compile until it
+ * has a list here.
+ */
+type DefsByKind = {
+  [K in SchemaValue['kind']]: Extract<SchemaValue, { kind: K }>[]
 }
 
 /** Names the generated code can use from `@otfjs/buffer`. */
@@ -51,39 +64,28 @@ export function generate(
   sourceFile: string,
 ): string | null {
   bufferImports = new Set()
-  const flagsDefs: FlagsDef[] = []
-  const structDefs: StructDef[] = []
-  const versionedDefs: VersionedDef[] = []
-  const additiveDefs: AdditiveDef[] = []
-  const wholeDefs: WholeDef[] = []
-  const matchDefs: MatchDef[] = []
+  const defs: DefsByKind = {
+    flags: [],
+    struct: [],
+    versioned: [],
+    additive: [],
+    whole: [],
+    match: [],
+  }
+  const {
+    flags: flagsDefs,
+    struct: structDefs,
+    versioned: versionedDefs,
+    additive: additiveDefs,
+    whole: wholeDefs,
+    match: matchDefs,
+  } = defs
   const seen = new Set<string>()
 
   for (const value of Object.values(module)) {
     if (!isSchemaValue(value) || seen.has(value.name)) continue
     seen.add(value.name)
-    switch (value.kind) {
-      case 'flags':
-        flagsDefs.push(value)
-        break
-      case 'struct':
-        structDefs.push(value)
-        break
-      case 'versioned':
-        versionedDefs.push(value)
-        break
-      case 'additive':
-        additiveDefs.push(value)
-        break
-      case 'match':
-        matchDefs.push(value)
-        break
-      case 'whole':
-        wholeDefs.push(value)
-        break
-      default:
-        unhandled(value)
-    }
+    ;(defs[value.kind] as SchemaValue[]).push(value)
   }
 
   // Also collect the flags, structs and versioned structs that fields use,
@@ -264,10 +266,7 @@ function generatedHeader(sourceFile: string) {
 
 // ---- Type guards ------------------------------------------------------------
 
-function isSchemaValue(
-  v: unknown,
-): v is
-  StructDef | FlagsDef | VersionedDef | AdditiveDef | WholeDef | MatchDef {
+function isSchemaValue(v: unknown): v is SchemaValue {
   return (
     typeof v === 'object' &&
     v !== null &&
@@ -746,7 +745,7 @@ function genReadLines(fields: Record<string, FieldDef>, indent: string) {
   return mergeSkips(lines)
 }
 
-function genOffsetTargetRead(field: OffsetDef, offset: string) {
+function genOffsetTargetRead(field: OffsetDef, offset: string): string {
   const { target } = field
   switch (target.kind) {
     case 'custom':
@@ -772,8 +771,6 @@ function genOffsetTargetRead(field: OffsetDef, offset: string) {
       const count = typeof target.count === 'number' ? target.count : ''
       return `r_.subtable(${offset}).u8Array(${count})`
     }
-    default:
-      return unhandled(target)
   }
 }
 
@@ -836,8 +833,6 @@ function genFieldReadExpr(field: FieldDef): string {
     case 'fixed':
     case 'offset':
       throw new Error(`unreachable: ${field.kind} fields are read inline`)
-    default:
-      return unhandled(field)
   }
 }
 
@@ -1081,60 +1076,69 @@ function genWriteLines(
   more?: MoreFlag,
 ) {
   const derived = getDerivedFields(fields)
-  const lines = Object.entries(fields).map(([name, field]) => {
-    switch (field.kind) {
-      case 'reserved':
-        return `${indent}w_.skip(${field.bytes})`
-      case 'bytes':
-        return genBytesWrite(field, `d_.${name}`, indent)
-      case 'fixed':
-        return `${indent}w_.${typeToFn(field.type)}(${formatValue(field.value)})`
-      case 'array':
-        return genArrayWrite(field, `d_.${name}`, indent)
-      case 'flags': {
-        const value = `d_.${name}.value`
-        if (more?.field !== name) {
-          return `${indent}w_.${typeToFn(field.type)}(${value})`
-        }
-        const bit = `0x${(2 ** more.bit).toString(16)}`
-        return `${indent}w_.${typeToFn(field.type)}(more_ ? ${value} | ${bit} : ${value} & ~${bit})`
-      }
-      case 'custom': {
-        const ref = field.spread ? 'd_' : `d_.${name}`
-        return `${indent}write${field.name}(w_, ${ref})`
-      }
-      case 'when':
-        return genWhenWrite(field, name, indent)
-      case 'select':
-        return genSelectWrite(field, name, indent)
-      case 'struct':
-        return `${indent}write${field.name}(w_, d_.${name}${genWriteArgs(field)})`
-      case 'versioned':
-        return `${indent}write${field.name}(w_, d_.${name})`
-      case 'offset':
-        return genOffsetWrite(field, name, indent)
-      case 'length':
-        // Filled in once the struct is written
-        return `${indent}w_.skip(${primitiveSize(field.type)})`
-      case 'computed':
-      case 'primitive': {
-        const value = derived.get(name)
-        if (value !== undefined) {
-          return `${indent}w_.${typeToFn(field.type)}(${value})`
-        }
-        if (field.kind === 'computed') {
-          throw new Error(`${name}: unreachable, computed fields are derived`)
-        }
-        if (field.default !== undefined) {
-          return `${indent}w_.${typeToFn(field.type)}(d_.${name} ?? ${formatValue(field.default)})`
-        }
-        return `${indent}w_.${typeToFn(field.type)}(d_.${name})`
-      }
-      default:
-        return unhandled(field)
-    }
-  })
+  const lines = Object.entries(fields).map(([name, field]) =>
+    genFieldWrite(name, field, indent, derived, more),
+  )
   return mergeSkips(lines)
+}
+
+/** Writes the field `name` of `d_`. */
+function genFieldWrite(
+  name: string,
+  field: FieldDef,
+  indent: string,
+  derived: Map<string, string>,
+  more?: MoreFlag,
+): string {
+  switch (field.kind) {
+    case 'reserved':
+      return `${indent}w_.skip(${field.bytes})`
+    case 'bytes':
+      return genBytesWrite(field, `d_.${name}`, indent)
+    case 'fixed':
+      return `${indent}w_.${typeToFn(field.type)}(${formatValue(field.value)})`
+    case 'array':
+      return genArrayWrite(field, `d_.${name}`, indent)
+    case 'flags': {
+      const value = `d_.${name}.value`
+      if (more?.field !== name) {
+        return `${indent}w_.${typeToFn(field.type)}(${value})`
+      }
+      const bit = `0x${(2 ** more.bit).toString(16)}`
+      return `${indent}w_.${typeToFn(field.type)}(more_ ? ${value} | ${bit} : ${value} & ~${bit})`
+    }
+    case 'custom': {
+      const ref = field.spread ? 'd_' : `d_.${name}`
+      return `${indent}write${field.name}(w_, ${ref})`
+    }
+    case 'when':
+      return genWhenWrite(field, name, indent)
+    case 'select':
+      return genSelectWrite(field, name, indent)
+    case 'struct':
+      return `${indent}write${field.name}(w_, d_.${name}${genWriteArgs(field)})`
+    case 'versioned':
+      return `${indent}write${field.name}(w_, d_.${name})`
+    case 'offset':
+      return genOffsetWrite(field, name, indent)
+    case 'length':
+      // Filled in once the struct is written
+      return `${indent}w_.skip(${primitiveSize(field.type)})`
+    case 'computed':
+    case 'primitive': {
+      const value = derived.get(name)
+      if (value !== undefined) {
+        return `${indent}w_.${typeToFn(field.type)}(${value})`
+      }
+      if (field.kind === 'computed') {
+        throw new Error(`${name}: unreachable, computed fields are derived`)
+      }
+      if (field.default !== undefined) {
+        return `${indent}w_.${typeToFn(field.type)}(d_.${name} ?? ${formatValue(field.default)})`
+      }
+      return `${indent}w_.${typeToFn(field.type)}(d_.${name})`
+    }
+  }
 }
 
 /** Writes the field if its condition holds, and checks it's empty if not. */
@@ -1200,8 +1204,6 @@ function genValueWrite(
     case 'custom':
     case 'select':
       throw new Error(`s.when can't hold a ${field.kind} field`)
-    default:
-      return unhandled(field)
   }
 }
 
@@ -1240,32 +1242,33 @@ ${indent}}`
 
 function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
   const { target } = field
-  let write: string
-  // Structs are keyed by the object, so one shared by several offsets is
-  // written once, without comparing bytes
-  let key = ''
+  const write = genTargetWrite(target, ref, indent)
+  // Objects are keys, so one shared by several offsets is written once,
+  // without comparing bytes
+  const key =
+    target.kind === 'bytes' || target.kind === 'array' ? '' : `, ${ref}`
+  const bits = primitiveSize(field.type) * 8
+  const table = field.separate ? `w_.table(() => ${write})` : write
+  return `w_.offset${bits}((w_) => ${table}${key})`
+}
+
+/** Writes an offset's target, `ref`, into the target's writer. */
+function genTargetWrite(
+  target: OffsetTarget,
+  ref: string,
+  indent: string,
+): string {
   switch (target.kind) {
     case 'struct':
-      write = `write${target.name}(w_, ${ref}${genWriteArgs(target)})`
-      key = `, ${ref}`
-      break
+      return `write${target.name}(w_, ${ref}${genWriteArgs(target)})`
     case 'versioned':
     case 'custom':
-      write = `write${target.name}(w_, ${ref})`
-      key = `, ${ref}`
-      break
+      return `write${target.name}(w_, ${ref})`
     case 'bytes':
-      write = `w_.buffer(${ref})`
-      break
+      return `w_.buffer(${ref})`
     case 'array':
-      write = `{\n${genArrayWrite(target, ref, indent + '  ')}\n${indent}}`
-      break
-    default:
-      return unhandled(target)
+      return `{\n${genArrayWrite(target, ref, indent + '  ')}\n${indent}}`
   }
-  const bits = primitiveSize(field.type) * 8
-  if (field.separate) write = `w_.table(() => ${write})`
-  return `w_.offset${bits}((w_) => ${write}${key})`
 }
 
 /**
@@ -1719,8 +1722,6 @@ function genFieldWriteExpr(
       throw new Error(
         `${name}: s.${field.kind} isn't supported in additive tables`,
       )
-    default:
-      return unhandled(field)
   }
 }
 
@@ -1812,8 +1813,6 @@ function fieldToTs(field: FieldDef | VersionedDef): string {
     case 'length':
     case 'computed':
       return primitiveToTs(field.type)
-    default:
-      return unhandled(field)
   }
 }
 
@@ -1943,8 +1942,6 @@ function fieldSize(field: FieldDef): number {
     case 'when':
     case 'select':
       return 0
-    default:
-      return unhandled(field)
   }
 }
 
@@ -1997,13 +1994,4 @@ function genBufferImports(): string {
   if (bufferImports.has('toHex')) names.push('toHex')
   const key = (name: string) => name.replace(/^type /, '').toLowerCase()
   return names.sort((a, b) => key(a).localeCompare(key(b))).join(', ')
-}
-
-/**
- * For the default case of a switch that handles every kind: it doesn't
- * compile once a new kind is added and not handled, and throws if a value
- * the types don't allow gets through.
- */
-function unhandled(value: never): never {
-  throw new Error(`unhandled kind: ${(value as { kind: string }).kind}`)
 }
