@@ -672,7 +672,7 @@ describe('generate', () => {
     ).toThrow('s.toEnd needs elements of a fixed size, but Inner varies')
   })
 
-  it('throws for args on a nested struct', () => {
+  it('throws for nested structs not given their args', () => {
     const Inner = s.struct(
       'Inner',
       { values: s.array('n', s.u16()) },
@@ -683,7 +683,479 @@ describe('generate', () => {
       gen({
         T: s.struct('T', { count: s.u16(), items: s.array('count', Inner) }),
       }),
-    ).toThrow('Inner: args are only supported in top-level structs')
+    ).toThrow(
+      'T.items: Inner needs args n, but is given none; pass them with s.with, in that order',
+    )
+    expect(() =>
+      gen({
+        T: s.struct('T', {
+          count: s.u16(),
+          items: s.array('count', s.with(Inner, { n: '$missing' })),
+        }),
+      }),
+    ).toThrow("T.items: field 'missing' not found")
+  })
+
+  it('passes args to nested structs, and leaves out fields records lack', () => {
+    const Format = s.flags('Format', s.u16(), { x: 0, device: 1 })
+    const Device = s.struct('Device', { size: s.u16() })
+    const Value = s.struct(
+      'Value',
+      {
+        x: s.when('$format.x', s.i16()),
+        device: s.when(
+          '$format.device',
+          s.offset16(Device, { nullable: true }),
+        ),
+      },
+      { args: { format: Format } },
+    )
+    const ValueSet = s.struct(
+      'ValueSet',
+      {
+        count: s.u16(),
+        values: s.array('count', s.with(Value, { format: '$format' })),
+      },
+      { args: { format: Format } },
+    )
+    const Table = s.struct('Table', {
+      format: Format,
+      first: s.with(Value, { format: '$format' }),
+      set: s.offset16(s.with(ValueSet, { format: '$format' })),
+      flags: s.u16(),
+      extra: s.when('$flags === 1', s.u16()),
+    })
+
+    expect(gen({ Table })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export class Format {
+        value: number
+
+        constructor(value = 0) {
+          this.value = value
+        }
+
+        get x(): boolean {
+          return (this.value & 0x1) !== 0
+        }
+
+        set x(on: boolean) {
+          this.value = (on ? this.value | 0x1 : this.value & ~0x1)
+        }
+
+        get device(): boolean {
+          return (this.value & 0x2) !== 0
+        }
+
+        set device(on: boolean) {
+          this.value = (on ? this.value | 0x2 : this.value & ~0x2)
+        }
+
+        toJSON() {
+          return {
+            value: this.value,
+            x: this.x,
+            device: this.device,
+          }
+        }
+      }
+
+      export function readFormat(r_: Reader): Format {
+        return new Format(r_.u16())
+      }
+
+      export interface Table {
+        format: Format
+        first: Value
+        set: ValueSet
+        flags: number
+        extra?: number
+      }
+
+      export function readTable(r_: Reader): Table {
+        const format = readFormat(r_)
+        const first = readValue(r_, format)
+        const setOffset = r_.u16()
+        const flags = r_.u16()
+        const extra = (flags === 1) ? r_.u16() : undefined
+        const set = readValueSet(r_.subtable(setOffset), format)
+
+        return {
+          format,
+          first,
+          set,
+          flags,
+          extra,
+        }
+      }
+
+      export function writeTable(d_: Table): Uint8Array {
+        const w_ = new Writer()
+        w_.table(() => {
+          w_.u16(d_.format.value)
+          writeValue(w_, d_.first, d_.format)
+          w_.offset16((w_) => writeValueSet(w_, d_.set, d_.format), d_.set)
+          w_.u16(d_.flags)
+          if (d_.flags === 1) {
+            const extra = d_.extra
+            if (extra === undefined) throw new Error("extra is needed when flags === 1")
+            w_.u16(extra)
+          } else if (d_.extra !== undefined) {
+            throw new Error("extra is only written when flags === 1")
+          }
+        })
+        return w_.toBuffer()
+      }
+
+      export interface Value {
+        x?: number
+        device?: Device | null
+      }
+
+      export function readValue(r_: Reader, format: Format): Value {
+        const x = (format.x) ? r_.i16() : undefined
+        const deviceOffset = (format.device) ? r_.u16() : undefined
+        const device = deviceOffset === undefined ? undefined : deviceOffset ? r_.follow(deviceOffset, readDevice) : null
+
+        return {
+          x,
+          device,
+        }
+      }
+
+      export function writeValue(w_: Writer, d_: Value, format: Format): void {
+        if (format.x) {
+          const x = d_.x
+          if (x === undefined) throw new Error("x is needed when format.x")
+          w_.i16(x)
+        } else if (d_.x !== undefined) {
+          throw new Error("x is only written when format.x")
+        }
+        if (format.device) {
+          const device = d_.device
+          if (device === undefined) throw new Error("device is needed when format.device")
+          if (device === null) w_.u16(0)
+          else w_.offset16((w_) => writeDevice(w_, device), device)
+        } else if (d_.device !== undefined) {
+          throw new Error("device is only written when format.device")
+        }
+      }
+
+      export interface Device {
+        size: number
+      }
+
+      export function readDevice(r_: Reader): Device {
+        const size = r_.u16()
+
+        return {
+          size,
+        }
+      }
+
+      export function writeDevice(w_: Writer, d_: Device): void {
+        w_.u16(d_.size)
+      }
+
+      export interface ValueSet {
+        values: Value[]
+      }
+
+      export function readValueSet(r_: Reader, format: Format): ValueSet {
+        const count = r_.u16()
+        const values = r_.array(count, (r_) => readValue(r_, format))
+
+        return {
+          values,
+        }
+      }
+
+      export function writeValueSet(w_: Writer, d_: ValueSet, format: Format): void {
+        w_.u16(d_.values.length)
+        for (const item of d_.values) {
+          writeValue(w_, item, format)
+        }
+      }
+      "
+    `)
+  })
+
+  it('checks arrays counted by args, and computes counts of other arrays', () => {
+    // Rows get the table's width to read their cells, and its kind, which
+    // only readers need
+    const Row = s.struct(
+      'Row',
+      { cells: s.array('width', s.u16()) },
+      { args: { width: s.u16(), kind: s.u16() } },
+    )
+    const Table = s.struct('Table', {
+      width: s.u16(),
+      kind: s.u16(),
+      rowCount: s.u16(),
+      rows: s.array(
+        'rowCount',
+        s.with(Row, { width: '$width', kind: '$kind' }),
+      ),
+      // Counts the first glyph, which isn't in the array
+      glyphCount: s.computed(s.u16(), '$rest.length + 1'),
+      rest: s.array('glyphCount - 1', s.u16()),
+    })
+
+    expect(gen({ Table })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+
+      export interface Table {
+        width: number
+        kind: number
+        rows: Row[]
+        rest: number[]
+      }
+
+      export function readTable(r_: Reader): Table {
+        const width = r_.u16()
+        const kind = r_.u16()
+        const rowCount = r_.u16()
+        const rows = r_.array(rowCount, (r_) => readRow(r_, width, kind))
+        const glyphCount = r_.u16()
+        const rest = r_.array(glyphCount - 1, (r_) => r_.u16())
+
+        return {
+          width,
+          kind,
+          rows,
+          rest,
+        }
+      }
+
+      export function writeTable(d_: Table): Uint8Array {
+        const w_ = new Writer()
+
+        w_.u16(d_.width)
+        w_.u16(d_.kind)
+        w_.u16(d_.rows.length)
+        for (const item of d_.rows) {
+          writeRow(w_, item, d_.width, d_.kind)
+        }
+        w_.u16(d_.rest.length + 1)
+        w_.array('u16', d_.rest)
+
+        return w_.toBuffer()
+      }
+
+      export interface Row {
+        cells: number[]
+      }
+
+      export function readRow(r_: Reader, width: number, kind: number): Row {
+        const cells = r_.array(width, (r_) => r_.u16())
+
+        return {
+          cells,
+        }
+      }
+
+      export function writeRow(w_: Writer, d_: Row, width: number, _kind: number): void {
+        if (d_.cells.length !== width) {
+          throw new Error(\`cells has \${d_.cells.length} items, but width is \${width}\`)
+        }
+        w_.array('u16', d_.cells)
+      }
+      "
+    `)
+  })
+
+  it('dispatches on named fields, inline, and follows offsets to custom targets', () => {
+    const Sub = s.format(
+      'Sub',
+      s.u16(),
+      { 1: s.struct('SubFormat1', { a: s.u16() }) },
+      { field: 'subFormat' },
+    )
+    const Ext = s.format(
+      'Ext',
+      s.u16(),
+      // Laid out on its own, as extension subtables are
+      { 1: s.struct('ExtSub', { sub: s.offset32(Sub, { separate: true }) }) },
+      { field: 'extType' },
+    )
+    const Lookup = s.format(
+      'Lookup',
+      s.u16(),
+      {
+        1: s.struct('SubLookup', {
+          count: s.u16(),
+          subs: s.array('count', s.offset16(Sub)),
+        }),
+        9: s.struct('ExtLookup', {
+          ext: Ext,
+          tag: s.tag(),
+          params: s.offset16(
+            s.custom('Params', './params.js', { args: ['tag'] }),
+            {
+              nullable: true,
+            },
+          ),
+        }),
+      },
+      { field: 'lookupType' },
+    )
+
+    expect(gen({ Lookup })).toMatchInlineSnapshot(`
+      "// This file is auto-generated from schema.ts.
+      // Run \`pnpm generate\` to regenerate. Do not edit manually.
+      import { type Reader, Writer } from '@otfjs/buffer'
+      import { type Params, readParams, writeParams } from './params.js'
+
+      export interface SubLookup {
+        lookupType: 1
+        subs: Sub[]
+      }
+
+      export interface ExtLookup {
+        lookupType: 9
+        ext: Ext
+        tag: string
+        params: Params | null
+      }
+
+      export type Lookup = SubLookup | ExtLookup
+
+      export function readLookup(r_: Reader): Lookup {
+        const lookupType = r_.u16()
+        switch (lookupType) {
+          case 1: {
+            const count = r_.u16()
+            const subs = r_.array(count, (r_) => r_.u16()).map((o_) => r_.follow(o_, readSub))
+            return {
+              lookupType,
+              subs,
+            }
+          }
+          case 9: {
+            const ext = readExt(r_)
+            const tag = r_.tag()
+            const paramsOffset = r_.u16()
+            const params = paramsOffset ? readParams(r_.subtable(paramsOffset), tag) : null
+            return {
+              lookupType,
+              ext,
+              tag,
+              params,
+            }
+          }
+          default:
+            throw new Error(\`Unknown Lookup lookupType: \${lookupType}\`)
+        }
+      }
+
+      export function writeLookup(d_: Lookup): Uint8Array {
+        switch (d_.lookupType) {
+          case 1: {
+            const w_ = new Writer()
+            w_.table(() => {
+              w_.u16(d_.lookupType)
+              w_.u16(d_.subs.length)
+              for (const item of d_.subs) {
+                w_.offset16((w_) => writeSub(w_, item), item)
+              }
+            })
+            return w_.toBuffer()
+          }
+          case 9: {
+            const w_ = new Writer()
+            w_.table(() => {
+              w_.u16(d_.lookupType)
+              writeExt(w_, d_.ext)
+              w_.tag(d_.tag)
+              if (d_.params === null) {
+                w_.u16(0)
+              } else {
+                const params = d_.params
+                w_.offset16((w_) => writeParams(w_, params), params)
+              }
+            })
+            return w_.toBuffer()
+          }
+          default:
+            throw new Error(\`Unknown Lookup lookupType\`)
+        }
+      }
+
+      export interface SubFormat1 {
+        subFormat: 1
+        a: number
+      }
+
+      export type Sub = SubFormat1
+
+      export function readSub(r_: Reader): Sub {
+        const subFormat = r_.u16()
+        switch (subFormat) {
+          case 1: {
+            const a = r_.u16()
+            return {
+              subFormat,
+              a,
+            }
+          }
+          default:
+            throw new Error(\`Unknown Sub subFormat: \${subFormat}\`)
+        }
+      }
+
+      export function writeSub(w_: Writer, d_: Sub): void {
+        switch (d_.subFormat) {
+          case 1: {
+            w_.u16(d_.subFormat)
+            w_.u16(d_.a)
+            return
+          }
+          default:
+            throw new Error(\`Unknown Sub subFormat\`)
+        }
+      }
+
+      export interface ExtSub {
+        extType: 1
+        sub: Sub
+      }
+
+      export type Ext = ExtSub
+
+      export function readExt(r_: Reader): Ext {
+        const extType = r_.u16()
+        switch (extType) {
+          case 1: {
+            const subOffset = r_.u32()
+            const sub = r_.follow(subOffset, readSub)
+            return {
+              extType,
+              sub,
+            }
+          }
+          default:
+            throw new Error(\`Unknown Ext extType: \${extType}\`)
+        }
+      }
+
+      export function writeExt(w_: Writer, d_: Ext): void {
+        switch (d_.extType) {
+          case 1: {
+            w_.u16(d_.extType)
+            w_.offset32((w_) => w_.table(() => writeSub(w_, d_.sub)), d_.sub)
+            return
+          }
+          default:
+            throw new Error(\`Unknown Ext extType\`)
+        }
+      }
+      "
+    `)
   })
 
   it('dispatches by conditions, with custom, conditional and selected fields', () => {

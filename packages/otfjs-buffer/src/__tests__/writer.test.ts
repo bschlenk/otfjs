@@ -167,6 +167,31 @@ describe('writer.ts', () => {
       ])
     })
 
+    it('places targets only 32-bit offsets point to last', () => {
+      const w = new Writer()
+      w.table(() => {
+        w.offset32((w) => {
+          w.u8(1)
+          w.offset16((w) => w.u8(2))
+        })
+        w.offset16((w) => {
+          w.u8(3)
+          w.offset32((w) => w.u8(4))
+        })
+      })
+
+      expect([...w.toBuffer()]).toEqual([
+        ...[0, 0, 0, 11],
+        ...[0, 6],
+        // the 16-bit offset's target, then the 32-bit offsets' targets in
+        // the order they're reached, each followed by its own
+        ...[3, 0, 0, 0, 9],
+        ...[1, 0, 3],
+        2,
+        4,
+      ])
+    })
+
     it('writes targets with the same key once', () => {
       const w = new Writer()
       let writes = 0

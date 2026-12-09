@@ -220,7 +220,8 @@ export class Writer {
    * again, and neither is one whose bytes and targets match an earlier
    * one's. Each target is laid out after every table that points to it, so
    * its offsets are positive. For a tree of targets, that's depth first, in
-   * the order the offsets were written.
+   * the order the offsets were written, except that targets only 32-bit
+   * offsets point to come after the rest.
    *
    * Everything the table points to ends up between its start and the
    * writer's offset when `table` returns, so a table nested in another one's
@@ -395,11 +396,18 @@ class TargetGraph {
  * Orders targets so each comes after every table that points to it:
  * depth first from `edges`, in offset order, holding back a target until
  * the last table pointing to it has been placed.
+ *
+ * Targets only 32-bit offsets point to are placed after the rest, so they
+ * don't push targets of 16-bit offsets out of reach. Those are usually
+ * large subtables moved behind them for that reason, like GPOS's extension
+ * subtables.
  */
 function layOut(edges: Edge[]): TargetNode[] {
   const parents = new Map<TargetNode, number>()
+  const near = new Set<TargetNode>()
   const count = (edges: Edge[]) => {
-    for (const { target } of edges) {
+    for (const { size, target } of edges) {
+      if (size < 4) near.add(target)
       const n = parents.get(target)
       parents.set(target, (n ?? 0) + 1)
       if (n === undefined) count(target.edges)
@@ -410,6 +418,7 @@ function layOut(edges: Edge[]): TargetNode[] {
   const order: TargetNode[] = []
   const stack: TargetNode[] = []
   const ready: TargetNode[] = []
+  const far: TargetNode[] = []
   const place = (edges: Edge[]) => {
     for (const { target } of edges) {
       parents.set(target, parents.get(target)! - 1)
@@ -420,7 +429,8 @@ function layOut(edges: Edge[]): TargetNode[] {
     for (const { target } of edges) {
       if (parents.get(target) === 0) {
         parents.set(target, -1)
-        ready.push(target)
+        if (near.has(target)) ready.push(target)
+        else far.push(target)
       }
     }
     // Pushed last first, so the first is popped next
@@ -428,8 +438,9 @@ function layOut(edges: Edge[]): TargetNode[] {
   }
 
   place(edges)
-  while (stack.length) {
-    const node = stack.pop()!
+  let nextFar = 0
+  while (stack.length || nextFar < far.length) {
+    const node = stack.length ? stack.pop()! : far[nextFar++]
     order.push(node)
     place(node.edges)
   }
