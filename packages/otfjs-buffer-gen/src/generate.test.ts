@@ -883,7 +883,7 @@ describe('generate', () => {
     `)
   })
 
-  it('checks arrays counted by args, and derives counts with a constant', () => {
+  it('checks arrays counted by args, and computes counts of other arrays', () => {
     // Rows get the table's width to read their cells, and its kind, which
     // only readers need
     const Row = s.struct(
@@ -900,7 +900,7 @@ describe('generate', () => {
         s.with(Row, { width: '$width', kind: '$kind' }),
       ),
       // Counts the first glyph, which isn't in the array
-      glyphCount: s.u16(),
+      glyphCount: s.computed(s.u16(), '$rest.length + 1'),
       rest: s.array('glyphCount - 1', s.u16()),
     })
 

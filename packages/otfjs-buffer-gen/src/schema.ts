@@ -216,10 +216,11 @@ export interface ArrayDef {
    * an arithmetic expression over them (`'numGlyphs - numberOfHMetrics'`),
    * or `s.toEnd`.
    *
-   * A count that is just the name of a field, or the name plus or minus a
-   * number (`'glyphCount - 1'`), is left out of the struct's interface, and
-   * writers write it from the array's length. Fields other expressions
-   * refer to are kept, and written as given. Writers check that arrays
+   * A count that is just the name of a field is left out of the struct's
+   * interface, and writers write the array's length in its place. Fields an
+   * expression refers to are kept, and written as given, unless they're
+   * `s.computed` from the array, like `'glyphCount - 1'` with `glyphCount`
+   * computed as `'$inputSequence.length + 1'`. Writers check that arrays
    * counted by an arg have that many elements.
    *
    * Expressions can also use the flags of a flags field, and the

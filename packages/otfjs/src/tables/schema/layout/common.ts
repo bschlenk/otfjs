@@ -149,7 +149,7 @@ const SequenceLookupRecord = s.struct('SequenceLookupRecord', {
  */
 const SequenceRule = s.struct('SequenceRule', {
   /** The number of glyphs in the sequence, including the first. */
-  glyphCount: s.u16(),
+  glyphCount: s.computed(s.u16(), '$inputSequence.length + 1'),
   seqLookupCount: s.u16(),
   inputSequence: s.array('glyphCount - 1', s.u16()),
   seqLookupRecords: s.array('seqLookupCount', SequenceLookupRecord),
@@ -191,7 +191,7 @@ const ChainedSequenceRule = s.struct('ChainedSequenceRule', {
   backtrackGlyphCount: s.u16(),
   backtrackSequence: s.array('backtrackGlyphCount', s.u16()),
   /** The number of input glyphs, including the first. */
-  inputGlyphCount: s.u16(),
+  inputGlyphCount: s.computed(s.u16(), '$inputSequence.length + 1'),
   inputSequence: s.array('inputGlyphCount - 1', s.u16()),
   lookaheadGlyphCount: s.u16(),
   lookaheadSequence: s.array('lookaheadGlyphCount', s.u16()),

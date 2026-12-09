@@ -1,7 +1,4 @@
 // https://learn.microsoft.com/en-us/typography/opentype/spec/gpos
-//
-// The table mirrors the spec, including extension lookups, whose subtables
-// hold the real ones behind 32-bit offsets.
 
 import type { TableReader } from '../table-reader.js'
 import type { TableWriter } from '../table-writer.js'
