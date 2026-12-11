@@ -38,8 +38,24 @@ interface TargetNode {
   start: number
   end: number
   edges: Edge[]
-  /** Where it was laid out, relative to the writer. */
+  /** The key of the first offset it was written for. */
+  key: unknown
+  /** Where it was laid out, relative to the table. */
   position: number
+
+  // Set while laying out
+  /** How many offsets point to it. */
+  parentCount: number
+  /** The first table found pointing to it. */
+  parent: TargetNode | null
+  /** Whether an offset shorter than 32 bits points to it. */
+  near: boolean
+  /** The last position its parents' 16- and 24-bit offsets reach. */
+  deadline: number
+  /** Parents not yet laid out. */
+  pending: number
+  /** The last traversal that saw it. */
+  visit: number
 }
 
 /** Writes a target on its own, returning its bytes and its offsets. */
@@ -54,6 +70,23 @@ interface Edge {
   at: number
   size: OffsetSize
   target: TargetNode
+}
+
+/** An offset that doesn't fit, however a table's targets are laid out. */
+export interface OffsetOverflow {
+  /**
+   * The keys of the targets leading from the table to the one holding the
+   * offset, which is last. Empty if the table holds it itself. Targets
+   * written without a key have an undefined one. A target reached in more
+   * than one way has one of them.
+   */
+  path: unknown[]
+  /** The key of the target. */
+  target: unknown
+  /** The offset, in bytes. */
+  offset: number
+  /** The offset's size, in bytes. */
+  size: OffsetSize
 }
 
 export class Writer {
@@ -219,9 +252,12 @@ export class Writer {
    * deeply: a target with the same `key` as an earlier one isn't written
    * again, and neither is one whose bytes and targets match an earlier
    * one's. Each target is laid out after every table that points to it, so
-   * its offsets are positive. For a tree of targets, that's depth first, in
-   * the order the offsets were written, except that targets only 32-bit
-   * offsets point to come after the rest.
+   * its offsets are positive, in an order that keeps the targets of 16- and
+   * 24-bit offsets in reach: the targets of each table only 32-bit offsets
+   * point to are laid out together after it, and within those, the target
+   * the offsets to it need soonest comes next. A shared target that can't
+   * be in reach of every table pointing to it is written again. If offsets
+   * still don't fit, this throws an `OffsetOverflowError`.
    *
    * Everything the table points to ends up between its start and the
    * writer's offset when `table` returns, so a table nested in another one's
@@ -243,18 +279,21 @@ export class Writer {
     const graph = new TargetGraph(scratch, (write) =>
       scratch.#writeTarget(write),
     )
-    const edges = graph.edges(table.offsets, 0)
+    const root = graph.root(
+      table.offsets,
+      table.start,
+      this.offset - table.start,
+    )
+    const order = layOut(root, graph)
     const bytes = new Uint8Array(scratch.data)
-    for (const node of layOut(edges)) {
-      node.position = this.offset
+    for (const node of order) {
       this.buffer(bytes.subarray(node.start, node.end))
     }
 
-    // The table's offsets are where it was written; each target's are
-    // relative to where it was laid out
-    this.#fillOffsets(table.start, 0, edges)
-    for (const node of graph.nodes) {
-      this.#fillOffsets(node.position, node.position, node.edges)
+    // Each table's offsets are relative to where it was laid out
+    this.#fillOffsets(table.start, root)
+    for (const node of order) {
+      this.#fillOffsets(table.start + node.position, node)
     }
   }
 
@@ -300,18 +339,11 @@ export class Writer {
     return computeChecksum(new Uint8Array(this.data))
   }
 
-  /**
-   * Fills in offsets relative to `start`. Each is at `base` plus its `at`.
-   */
-  #fillOffsets(start: number, base: number, edges: Edge[]) {
-    for (const { at, size, target } of edges) {
-      const offset = target.position - start
-      if (offset >= 2 ** (size * 8)) {
-        throw new RangeError(
-          `Offset ${offset} does not fit in ${size * 8} bits`,
-        )
-      }
-      this.at(base + at, (w) => {
+  /** Fills in the offsets of `node`, which was laid out at `at`. */
+  #fillOffsets(at: number, node: TargetNode) {
+    for (const { at: offsetAt, size, target } of node.edges) {
+      const offset = target.position - node.position
+      this.at(at + offsetAt, (w) => {
         if (size === 2) w.u16(offset)
         else if (size === 3) w.u24(offset)
         else w.u32(offset)
@@ -342,6 +374,39 @@ export class Writer {
 }
 
 /**
+ * Thrown by `Writer.table` when offsets don't fit, however the table's
+ * targets are laid out, listing them. Callers that can restructure what
+ * they write, like moving subtables behind 32-bit offsets, can use the keys
+ * they passed to find what to change, and write it again.
+ */
+export class OffsetOverflowError extends RangeError {
+  readonly overflows: OffsetOverflow[]
+  readonly #sizeOf: (key: unknown) => number | undefined
+
+  constructor(
+    overflows: OffsetOverflow[],
+    sizeOf: (key: unknown) => number | undefined,
+  ) {
+    const [{ offset, size }] = overflows
+    const more =
+      overflows.length > 1 ? `, and ${overflows.length - 1} more` : ''
+    super(`Offset ${offset} does not fit in ${size * 8} bits${more}`)
+    this.name = 'OffsetOverflowError'
+    this.overflows = overflows
+    this.#sizeOf = sizeOf
+  }
+
+  /**
+   * The size of the target written for `key`, with everything it reaches
+   * with 16- and 24-bit offsets, counting shared targets once. Undefined if
+   * no target has that key.
+   */
+  sizeOf(key: unknown): number | undefined {
+    return this.#sizeOf(key)
+  }
+}
+
+/**
  * The targets a table points to, directly or through other targets, with
  * shared ones written once.
  */
@@ -356,6 +421,36 @@ class TargetGraph {
   constructor(scratch: Writer, writeTarget: WriteTarget) {
     this.#scratch = scratch
     this.#writeTarget = writeTarget
+  }
+
+  /**
+   * A node for the table itself, which is `size` bytes and laid out at 0,
+   * with its offsets, which are at `start` plus their position.
+   */
+  root(offsets: PendingOffset[], start: number, size: number): TargetNode {
+    const root = createNode(-1, 0, size, [], undefined)
+    root.edges = this.edges(offsets, start)
+    root.position = 0
+    return root
+  }
+
+  /** The target written with `key`, if there is one. */
+  get(key: unknown): TargetNode | undefined {
+    return this.#byKey.get(key)
+  }
+
+  /** A copy of `node`, with the same bytes, pointing to the same targets. */
+  copy(node: TargetNode): TargetNode {
+    const edges = node.edges.map((edge) => ({ ...edge }))
+    const copy = createNode(
+      this.nodes.length,
+      node.start,
+      node.end,
+      edges,
+      node.key,
+    )
+    this.nodes.push(copy)
+    return copy
   }
 
   /** The offsets, which are at `base` plus their position, followed. */
@@ -383,7 +478,7 @@ class TargetGraph {
     if (!bucket) this.#buckets.set(bucketKey, (bucket = []))
     let node = bucket.find((n) => sameTarget(bytes, n, start, end, edges))
     if (!node) {
-      node = { id: this.nodes.length, start, end, edges, position: -1 }
+      node = createNode(this.nodes.length, start, end, edges, key)
       this.nodes.push(node)
       bucket.push(node)
     }
@@ -392,59 +487,45 @@ class TargetGraph {
   }
 }
 
+/** The largest offset of each size, in bytes. */
+const MAX_OFFSET = [0, 0xff, 0xffff, 0xffffff, 0xffffffff]
+
+/** How many times to separate shared targets before giving up. */
+const MAX_ROUNDS = 64
+
+/** Marks nodes seen by a traversal. */
+let visits = 0
+
 /**
- * Orders targets so each comes after every table that points to it:
- * depth first from `edges`, in offset order, holding back a target until
- * the last table pointing to it has been placed.
+ * Lays out the targets `root` reaches, setting their positions relative to
+ * it, and returns them in order, as `orderTargets` does.
  *
- * Targets only 32-bit offsets point to are placed after the rest, so they
- * don't push targets of 16-bit offsets out of reach. Those are usually
- * large subtables moved behind them for that reason, like GPOS's extension
- * subtables.
+ * A target shared by tables too far apart for all of them to reach it is
+ * written again, after the tables that can't, as many times as needed. If
+ * that isn't enough, this throws an `OffsetOverflowError`.
  */
-function layOut(edges: Edge[]): TargetNode[] {
-  const parents = new Map<TargetNode, number>()
-  const near = new Set<TargetNode>()
-  const count = (edges: Edge[]) => {
-    for (const { size, target } of edges) {
-      if (size < 4) near.add(target)
-      const n = parents.get(target)
-      parents.set(target, (n ?? 0) + 1)
-      if (n === undefined) count(target.edges)
-    }
-  }
-  count(edges)
+function layOut(root: TargetNode, graph: TargetGraph): TargetNode[] {
+  for (let round = 1; ; ++round) {
+    collect(root)
+    const order = orderTargets(root)
 
-  const order: TargetNode[] = []
-  const stack: TargetNode[] = []
-  const ready: TargetNode[] = []
-  const far: TargetNode[] = []
-  const place = (edges: Edge[]) => {
-    for (const { target } of edges) {
-      parents.set(target, parents.get(target)! - 1)
+    const overflows = findOverflows(root, order)
+    if (overflows.length === 0) return order
+    if (round === MAX_ROUNDS || !separateShared(overflows, graph)) {
+      throw new OffsetOverflowError(
+        overflows.map(({ node, edge, offset }) => ({
+          path: pathTo(node),
+          target: edge.target.key,
+          offset,
+          size: edge.size,
+        })),
+        (key) => {
+          const node = graph.get(key)
+          return node && reachSize(node)
+        },
+      )
     }
-    // Targets now ready, in the order they're first pointed to. Marking
-    // each one -1 skips the rest of the offsets to it.
-    ready.length = 0
-    for (const { target } of edges) {
-      if (parents.get(target) === 0) {
-        parents.set(target, -1)
-        if (near.has(target)) ready.push(target)
-        else far.push(target)
-      }
-    }
-    // Pushed last first, so the first is popped next
-    for (let i = ready.length - 1; i >= 0; --i) stack.push(ready[i])
   }
-
-  place(edges)
-  let nextFar = 0
-  while (stack.length || nextFar < far.length) {
-    const node = stack.length ? stack.pop()! : far[nextFar++]
-    order.push(node)
-    place(node.edges)
-  }
-  return order
 }
 
 /**
@@ -500,4 +581,214 @@ function sameTarget(
     if (bytes[node.start + i] !== bytes[start + i]) return false
   }
   return true
+}
+
+function createNode(
+  id: number,
+  start: number,
+  end: number,
+  edges: Edge[],
+  key: unknown,
+): TargetNode {
+  return {
+    id,
+    start,
+    end,
+    edges,
+    key,
+    position: -1,
+    parentCount: 0,
+    parent: null,
+    near: false,
+    deadline: Infinity,
+    pending: 0,
+    visit: 0,
+  }
+}
+
+/** Counts the offsets to each target `root` reaches, afresh. */
+function collect(root: TargetNode) {
+  const visit = ++visits
+  root.visit = visit
+  const stack = [root]
+  while (stack.length) {
+    const node = stack.pop()!
+    for (const { size, target } of node.edges) {
+      if (target.visit !== visit) {
+        target.visit = visit
+        target.parentCount = 0
+        target.parent = node
+        target.near = false
+        target.pending = 0
+        target.deadline = Infinity
+        target.position = -1
+        stack.push(target)
+      }
+      target.parentCount++
+      target.pending++
+      if (size < 4) target.near = true
+    }
+  }
+}
+
+/**
+ * Orders the targets `root` reaches so each comes after every table
+ * pointing to it, setting their positions.
+ *
+ * The table and each target only 32-bit offsets point to start a space:
+ * the targets laid out after it until the next one, which are what it
+ * reaches with shorter offsets, and haven't been laid out already. Spaces
+ * come in the order their starts were written. Within one, of the targets
+ * whose parents have all been laid out, the one needed soonest comes next:
+ * the one with the earliest deadline, the last position the offsets to it
+ * reach, or the smallest of those with the same one.
+ */
+function orderTargets(root: TargetNode): TargetNode[] {
+  const order: TargetNode[] = []
+  const near = new Heap<TargetNode>(
+    (a, b) =>
+      a.deadline - b.deadline ||
+      a.end - a.start - (b.end - b.start) ||
+      a.id - b.id,
+  )
+  const far = new Heap<TargetNode>((a, b) => a.id - b.id)
+  const place = (node: TargetNode) => {
+    for (const { size, target } of node.edges) {
+      if (size < 4) {
+        const deadline = node.position + MAX_OFFSET[size]
+        if (deadline < target.deadline) target.deadline = deadline
+      }
+      if (--target.pending === 0) (target.near ? near : far).push(target)
+    }
+  }
+
+  let position = root.end
+  place(root)
+  while (near.size || far.size) {
+    const node = near.size ? near.pop() : far.pop()
+    node.position = position
+    position += node.end - node.start
+    order.push(node)
+    place(node)
+  }
+  return order
+}
+
+/**
+ * The size of `start` and the targets it reaches with 16- and 24-bit
+ * offsets, counting each once.
+ */
+function reachSize(start: TargetNode): number {
+  const visit = ++visits
+  const nodes = [start]
+  start.visit = visit
+  let size = 0
+  // Visits the nodes pushed while iterating too
+  for (const node of nodes) {
+    size += node.end - node.start
+    for (const { size: offsetSize, target } of node.edges) {
+      if (offsetSize < 4 && target.visit !== visit) {
+        target.visit = visit
+        nodes.push(target)
+      }
+    }
+  }
+  return size
+}
+
+/** The offsets in `root` and `order` that don't fit. */
+function findOverflows(root: TargetNode, order: TargetNode[]) {
+  const overflows: { node: TargetNode; edge: Edge; offset: number }[] = []
+  const check = (node: TargetNode) => {
+    for (const edge of node.edges) {
+      const offset = edge.target.position - node.position
+      if (offset > MAX_OFFSET[edge.size]) {
+        overflows.push({ node, edge, offset })
+      }
+    }
+  }
+  check(root)
+  for (const node of order) check(node)
+  return overflows
+}
+
+/**
+ * Points the offsets that don't fit to copies of their targets, one for
+ * each target, unless they're every offset to it. Returns whether any were.
+ */
+function separateShared(
+  overflows: { edge: Edge }[],
+  graph: TargetGraph,
+): boolean {
+  const byTarget = new Map<TargetNode, Edge[]>()
+  for (const { edge } of overflows) {
+    const edges = byTarget.get(edge.target)
+    if (edges) edges.push(edge)
+    else byTarget.set(edge.target, [edge])
+  }
+
+  let separated = false
+  for (const [target, edges] of byTarget) {
+    if (edges.length === target.parentCount) continue
+    const copy = graph.copy(target)
+    for (const edge of edges) edge.target = copy
+    separated = true
+  }
+  return separated
+}
+
+/** The keys of the targets leading to `node`, by their first parents. */
+function pathTo(node: TargetNode): unknown[] {
+  const path: unknown[] = []
+  for (let n: TargetNode | null = node; n?.parent; n = n.parent) {
+    path.push(n.key)
+  }
+  return path.reverse()
+}
+
+/** A binary heap, popping the least item by `compare`. */
+class Heap<T> {
+  readonly #items: T[] = []
+  readonly #compare: (a: T, b: T) => number
+
+  constructor(compare: (a: T, b: T) => number) {
+    this.#compare = compare
+  }
+
+  get size(): number {
+    return this.#items.length
+  }
+
+  push(item: T) {
+    const items = this.#items
+    let i = items.push(item) - 1
+    while (i > 0) {
+      const parent = (i - 1) >> 1
+      if (this.#compare(item, items[parent]) >= 0) break
+      items[i] = items[parent]
+      i = parent
+    }
+    items[i] = item
+  }
+
+  pop(): T {
+    const items = this.#items
+    const top = items[0]
+    const last = items.pop()!
+    const n = items.length
+    if (n === 0) return top
+    let i = 0
+    for (;;) {
+      let child = 2 * i + 1
+      if (child >= n) break
+      if (child + 1 < n && this.#compare(items[child + 1], items[child]) < 0) {
+        child++
+      }
+      if (this.#compare(items[child], last) >= 0) break
+      items[i] = items[child]
+      i = child
+    }
+    items[i] = last
+    return top
+  }
 }

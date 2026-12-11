@@ -1248,8 +1248,7 @@ function genOffsetReserve(field: OffsetDef, ref: string, indent: string) {
   const key =
     target.kind === 'bytes' || target.kind === 'array' ? '' : `, ${ref}`
   const bits = primitiveSize(field.type) * 8
-  const table = field.separate ? `w_.table(() => ${write})` : write
-  return `w_.offset${bits}((w_) => ${table}${key})`
+  return `w_.offset${bits}((w_) => ${write}${key})`
 }
 
 /** Writes an offset's target, `ref`, into the target's writer. */

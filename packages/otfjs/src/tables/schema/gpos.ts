@@ -347,8 +347,9 @@ const MarkMarkPos = s.format(
 )
 
 // Lookup type 9, which holds a subtable of another type behind a 32-bit
-// offset, for lookups too big for 16-bit ones. Each subtable is laid out
-// with what it points to, so its 16-bit offsets reach them
+// offset, for lookups too big for 16-bit ones. The writer lays out each
+// subtable with what it points to, so its 16-bit offsets reach them, and
+// moves lookups behind these when they don't fit otherwise
 const ExtensionPos = s.format(
   'ExtensionPos',
   s.u16(),
@@ -359,28 +360,28 @@ const ExtensionPos = s.format(
         s.u16(),
         {
           1: s.struct('SingleExtension', {
-            subtable: s.offset32(SinglePos, { separate: true }),
+            subtable: s.offset32(SinglePos),
           }),
           2: s.struct('PairExtension', {
-            subtable: s.offset32(PairPos, { separate: true }),
+            subtable: s.offset32(PairPos),
           }),
           3: s.struct('CursiveExtension', {
-            subtable: s.offset32(CursivePos, { separate: true }),
+            subtable: s.offset32(CursivePos),
           }),
           4: s.struct('MarkBaseExtension', {
-            subtable: s.offset32(MarkBasePos, { separate: true }),
+            subtable: s.offset32(MarkBasePos),
           }),
           5: s.struct('MarkLigExtension', {
-            subtable: s.offset32(MarkLigPos, { separate: true }),
+            subtable: s.offset32(MarkLigPos),
           }),
           6: s.struct('MarkMarkExtension', {
-            subtable: s.offset32(MarkMarkPos, { separate: true }),
+            subtable: s.offset32(MarkMarkPos),
           }),
           7: s.struct('ContextExtension', {
-            subtable: s.offset32(SequenceContext, { separate: true }),
+            subtable: s.offset32(SequenceContext),
           }),
           8: s.struct('ChainedContextExtension', {
-            subtable: s.offset32(ChainedSequenceContext, { separate: true }),
+            subtable: s.offset32(ChainedSequenceContext),
           }),
         },
         { field: 'extensionLookupType' },

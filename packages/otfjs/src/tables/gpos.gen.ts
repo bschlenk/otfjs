@@ -2698,64 +2698,43 @@ export function writeExtension(w_: Writer, d_: Extension): void {
   switch (d_.extensionLookupType) {
     case 1: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeSinglePos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeSinglePos(w_, d_.subtable), d_.subtable)
       return
     }
     case 2: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writePairPos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writePairPos(w_, d_.subtable), d_.subtable)
       return
     }
     case 3: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeCursivePos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeCursivePos(w_, d_.subtable), d_.subtable)
       return
     }
     case 4: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeMarkBasePos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeMarkBasePos(w_, d_.subtable), d_.subtable)
       return
     }
     case 5: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeMarkLigPos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeMarkLigPos(w_, d_.subtable), d_.subtable)
       return
     }
     case 6: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeMarkMarkPos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeMarkMarkPos(w_, d_.subtable), d_.subtable)
       return
     }
     case 7: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeSequenceContext(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeSequenceContext(w_, d_.subtable), d_.subtable)
       return
     }
     case 8: {
       w_.u16(d_.extensionLookupType)
       w_.offset32(
-        (w_) => w_.table(() => writeChainedSequenceContext(w_, d_.subtable)),
+        (w_) => writeChainedSequenceContext(w_, d_.subtable),
         d_.subtable,
       )
       return
