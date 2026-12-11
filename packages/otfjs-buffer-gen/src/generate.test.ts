@@ -979,8 +979,7 @@ describe('generate', () => {
     const Ext = s.format(
       'Ext',
       s.u16(),
-      // Laid out on its own, as extension subtables are
-      { 1: s.struct('ExtSub', { sub: s.offset32(Sub, { separate: true }) }) },
+      { 1: s.struct('ExtSub', { sub: s.offset32(Sub) }) },
       { field: 'extType' },
     )
     const Lookup = s.format(
@@ -1147,7 +1146,7 @@ describe('generate', () => {
         switch (d_.extType) {
           case 1: {
             w_.u16(d_.extType)
-            w_.offset32((w_) => w_.table(() => writeSub(w_, d_.sub)), d_.sub)
+            w_.offset32((w_) => writeSub(w_, d_.sub), d_.sub)
             return
           }
           default:

@@ -170,24 +170,24 @@ export function readValueFormat(r_: Reader): ValueFormat {
   return new ValueFormat(r_.u16())
 }
 
-export interface GposTable10 {
+export interface RawGposTable10 {
   version: 0x00010000
   scriptList: ScriptList | null
   featureList: FeatureList | null
-  lookupList: LookupList | null
+  lookupList: RawLookupList | null
 }
 
-export interface GposTable11 {
+export interface RawGposTable11 {
   version: 0x00010001
   scriptList: ScriptList | null
   featureList: FeatureList | null
-  lookupList: LookupList | null
+  lookupList: RawLookupList | null
   featureVariations: FeatureVariations | null
 }
 
-export type GposTable = GposTable10 | GposTable11
+export type RawGposTable = RawGposTable10 | RawGposTable11
 
-export function readGposTable(r_: Reader): GposTable {
+export function readRawGposTable(r_: Reader): RawGposTable {
   const version = r_.u32()
   switch (version) {
     case 0x00010000: {
@@ -199,7 +199,7 @@ export function readGposTable(r_: Reader): GposTable {
       const featureList =
         featureListOffset ? r_.follow(featureListOffset, readFeatureList) : null
       const lookupList =
-        lookupListOffset ? r_.follow(lookupListOffset, readLookupList) : null
+        lookupListOffset ? r_.follow(lookupListOffset, readRawLookupList) : null
       return {
         version,
         scriptList,
@@ -217,7 +217,7 @@ export function readGposTable(r_: Reader): GposTable {
       const featureList =
         featureListOffset ? r_.follow(featureListOffset, readFeatureList) : null
       const lookupList =
-        lookupListOffset ? r_.follow(lookupListOffset, readLookupList) : null
+        lookupListOffset ? r_.follow(lookupListOffset, readRawLookupList) : null
       const featureVariations =
         featureVariationsOffset ?
           r_.follow(featureVariationsOffset, readFeatureVariations)
@@ -231,11 +231,11 @@ export function readGposTable(r_: Reader): GposTable {
       }
     }
     default:
-      throw new Error(`Unknown GposTable version: ${toHex(version, 4)}`)
+      throw new Error(`Unknown RawGposTable version: ${toHex(version, 4)}`)
   }
 }
 
-export function writeGposTable(d_: GposTable): Uint8Array {
+export function writeRawGposTable(d_: RawGposTable): Uint8Array {
   switch (d_.version) {
     case 0x00010000: {
       const w_ = new Writer()
@@ -257,7 +257,7 @@ export function writeGposTable(d_: GposTable): Uint8Array {
           w_.u16(0)
         } else {
           const lookupList = d_.lookupList
-          w_.offset16((w_) => writeLookupList(w_, lookupList), lookupList)
+          w_.offset16((w_) => writeRawLookupList(w_, lookupList), lookupList)
         }
       })
       return w_.toBuffer()
@@ -282,7 +282,7 @@ export function writeGposTable(d_: GposTable): Uint8Array {
           w_.u16(0)
         } else {
           const lookupList = d_.lookupList
-          w_.offset16((w_) => writeLookupList(w_, lookupList), lookupList)
+          w_.offset16((w_) => writeRawLookupList(w_, lookupList), lookupList)
         }
         if (d_.featureVariations === null) {
           w_.u32(0)
@@ -297,7 +297,7 @@ export function writeGposTable(d_: GposTable): Uint8Array {
       return w_.toBuffer()
     }
     default:
-      throw new Error(`Unknown GposTable version`)
+      throw new Error(`Unknown RawGposTable version`)
   }
 }
 
@@ -494,25 +494,25 @@ export function writeFeature(
   w_.array('u16', d_.lookupListIndices)
 }
 
-export interface LookupList {
-  lookups: Lookup[]
+export interface RawLookupList {
+  lookups: RawLookup[]
 }
 
-export function readLookupList(r_: Reader): LookupList {
+export function readRawLookupList(r_: Reader): RawLookupList {
   const lookupCount = r_.u16()
   const lookups = r_
     .array(lookupCount, (r_) => r_.u16())
-    .map((o_) => r_.follow(o_, readLookup))
+    .map((o_) => r_.follow(o_, readRawLookup))
 
   return {
     lookups,
   }
 }
 
-export function writeLookupList(w_: Writer, d_: LookupList): void {
+export function writeRawLookupList(w_: Writer, d_: RawLookupList): void {
   w_.u16(d_.lookups.length)
   for (const item of d_.lookups) {
-    w_.offset16((w_) => writeLookup(w_, item), item)
+    w_.offset16((w_) => writeRawLookup(w_, item), item)
   }
 }
 
@@ -579,7 +579,7 @@ export interface ExtensionLookup {
   markFilteringSet?: number
 }
 
-export type Lookup =
+export type RawLookup =
   | SingleLookup
   | PairLookup
   | CursiveLookup
@@ -590,7 +590,7 @@ export type Lookup =
   | ChainedContextLookup
   | ExtensionLookup
 
-export function readLookup(r_: Reader): Lookup {
+export function readRawLookup(r_: Reader): RawLookup {
   const lookupType = r_.u16()
   switch (lookupType) {
     case 1: {
@@ -729,11 +729,11 @@ export function readLookup(r_: Reader): Lookup {
       }
     }
     default:
-      throw new Error(`Unknown Lookup lookupType: ${lookupType}`)
+      throw new Error(`Unknown RawLookup lookupType: ${lookupType}`)
   }
 }
 
-export function writeLookup(w_: Writer, d_: Lookup): void {
+export function writeRawLookup(w_: Writer, d_: RawLookup): void {
   switch (d_.lookupType) {
     case 1: {
       w_.u16(d_.lookupType)
@@ -934,7 +934,7 @@ export function writeLookup(w_: Writer, d_: Lookup): void {
       return
     }
     default:
-      throw new Error(`Unknown Lookup lookupType`)
+      throw new Error(`Unknown RawLookup lookupType`)
   }
 }
 
@@ -2698,64 +2698,43 @@ export function writeExtension(w_: Writer, d_: Extension): void {
   switch (d_.extensionLookupType) {
     case 1: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeSinglePos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeSinglePos(w_, d_.subtable), d_.subtable)
       return
     }
     case 2: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writePairPos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writePairPos(w_, d_.subtable), d_.subtable)
       return
     }
     case 3: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeCursivePos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeCursivePos(w_, d_.subtable), d_.subtable)
       return
     }
     case 4: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeMarkBasePos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeMarkBasePos(w_, d_.subtable), d_.subtable)
       return
     }
     case 5: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeMarkLigPos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeMarkLigPos(w_, d_.subtable), d_.subtable)
       return
     }
     case 6: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeMarkMarkPos(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeMarkMarkPos(w_, d_.subtable), d_.subtable)
       return
     }
     case 7: {
       w_.u16(d_.extensionLookupType)
-      w_.offset32(
-        (w_) => w_.table(() => writeSequenceContext(w_, d_.subtable)),
-        d_.subtable,
-      )
+      w_.offset32((w_) => writeSequenceContext(w_, d_.subtable), d_.subtable)
       return
     }
     case 8: {
       w_.u16(d_.extensionLookupType)
       w_.offset32(
-        (w_) => w_.table(() => writeChainedSequenceContext(w_, d_.subtable)),
+        (w_) => writeChainedSequenceContext(w_, d_.subtable),
         d_.subtable,
       )
       return

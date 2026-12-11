@@ -347,8 +347,9 @@ const MarkMarkPos = s.format(
 )
 
 // Lookup type 9, which holds a subtable of another type behind a 32-bit
-// offset, for lookups too big for 16-bit ones. Each subtable is laid out
-// with what it points to, so its 16-bit offsets reach them
+// offset, for lookups too big for 16-bit ones. Only in the raw table:
+// readGposTable unwraps these, and writeGposTable moves lookups behind them
+// when they don't fit otherwise
 const ExtensionPos = s.format(
   'ExtensionPos',
   s.u16(),
@@ -359,28 +360,28 @@ const ExtensionPos = s.format(
         s.u16(),
         {
           1: s.struct('SingleExtension', {
-            subtable: s.offset32(SinglePos, { separate: true }),
+            subtable: s.offset32(SinglePos),
           }),
           2: s.struct('PairExtension', {
-            subtable: s.offset32(PairPos, { separate: true }),
+            subtable: s.offset32(PairPos),
           }),
           3: s.struct('CursiveExtension', {
-            subtable: s.offset32(CursivePos, { separate: true }),
+            subtable: s.offset32(CursivePos),
           }),
           4: s.struct('MarkBaseExtension', {
-            subtable: s.offset32(MarkBasePos, { separate: true }),
+            subtable: s.offset32(MarkBasePos),
           }),
           5: s.struct('MarkLigExtension', {
-            subtable: s.offset32(MarkLigPos, { separate: true }),
+            subtable: s.offset32(MarkLigPos),
           }),
           6: s.struct('MarkMarkExtension', {
-            subtable: s.offset32(MarkMarkPos, { separate: true }),
+            subtable: s.offset32(MarkMarkPos),
           }),
           7: s.struct('ContextExtension', {
-            subtable: s.offset32(SequenceContext, { separate: true }),
+            subtable: s.offset32(SequenceContext),
           }),
           8: s.struct('ChainedContextExtension', {
-            subtable: s.offset32(ChainedSequenceContext, { separate: true }),
+            subtable: s.offset32(ChainedSequenceContext),
           }),
         },
         { field: 'extensionLookupType' },
@@ -390,8 +391,9 @@ const ExtensionPos = s.format(
   { field: 'posFormat' },
 )
 
-const Lookup = s.format(
-  'Lookup',
+/** A lookup as stored, which may be an extension lookup. */
+const RawLookup = s.format(
+  'RawLookup',
   s.u16(),
   {
     1: lookup('SingleLookup', SinglePos),
@@ -407,21 +409,25 @@ const Lookup = s.format(
   { field: 'lookupType' },
 )
 
-const LookupList = s.struct('LookupList', {
+const RawLookupList = s.struct('RawLookupList', {
   lookupCount: s.u16(),
-  lookups: s.array('lookupCount', s.offset16(Lookup)),
+  lookups: s.array('lookupCount', s.offset16(RawLookup)),
 })
 
-export const GposTable = s.versioned('GposTable', s.u32(), {
-  [0x00010000]: s.struct('GposTable10', {
+/**
+ * The GPOS table as stored, with extension lookups. `GposTable` is the
+ * table with them unwrapped.
+ */
+export const RawGposTable = s.versioned('RawGposTable', s.u32(), {
+  [0x00010000]: s.struct('RawGposTable10', {
     scriptList: s.offset16(ScriptList, { nullable: true }),
     featureList: s.offset16(FeatureList, { nullable: true }),
-    lookupList: s.offset16(LookupList, { nullable: true }),
+    lookupList: s.offset16(RawLookupList, { nullable: true }),
   }),
-  [0x00010001]: s.struct('GposTable11', {
+  [0x00010001]: s.struct('RawGposTable11', {
     scriptList: s.offset16(ScriptList, { nullable: true }),
     featureList: s.offset16(FeatureList, { nullable: true }),
-    lookupList: s.offset16(LookupList, { nullable: true }),
+    lookupList: s.offset16(RawLookupList, { nullable: true }),
     featureVariations: s.offset32(FeatureVariations, { nullable: true }),
   }),
 })
