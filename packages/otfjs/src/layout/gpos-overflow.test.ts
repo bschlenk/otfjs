@@ -1,7 +1,6 @@
 import { OffsetOverflowError, Reader } from '@otfjs/buffer'
 import { describe, expect, it } from 'vitest'
 
-import { unwrapExtensionLookups } from '../fns/unwrap-extension-lookups.js'
 import {
   type ClassDef,
   type Coverage,
@@ -12,6 +11,7 @@ import {
   type PairLookup,
   type PairPosFormat1,
   readGposTable,
+  readRawGposTable,
   ValueFormat,
   writeGposTable,
 } from '../tables/gpos.js'
@@ -25,12 +25,14 @@ describe('writing GPOS tables too big for 16-bit offsets', () => {
       lookupFlag: new LookupFlag(),
       subtables: [pairs(0, 400), pairs(1000, 400)],
     })
-    const back = readGposTable(new Reader(writeGposTable(table)))
+    const bytes = writeGposTable(table)
+    const raw = readRawGposTable(new Reader(bytes))
+    const back = readGposTable(new Reader(bytes))
 
-    const [lookup] = back.lookupList!.lookups
+    const [lookup] = raw.lookupList!.lookups
     expect(lookup.lookupType).toBe(9)
     expect(lookup.subtables).toHaveLength(2)
-    expect(unwrapExtensionLookups(back)).toEqual(table)
+    expect(back).toEqual(table)
     // The table written isn't changed
     expect(table.lookupList!.lookups[0].lookupType).toBe(2)
   })
@@ -43,7 +45,7 @@ describe('writing GPOS tables too big for 16-bit offsets', () => {
     }
     const back = readGposTable(new Reader(writeGposTable(tableWith(lookup))))
 
-    const unwrapped = unwrapExtensionLookups(back).lookupList!.lookups[0]
+    const unwrapped = back.lookupList!.lookups[0]
     expect(unwrapped.subtables.length).toBeGreaterThan(1)
     expect(kerning(unwrapped as PairLookup)).toEqual(kerning(lookup))
   })
@@ -75,8 +77,7 @@ describe('writing GPOS tables too big for 16-bit offsets', () => {
     }
     const back = readGposTable(new Reader(writeGposTable(tableWith(lookup))))
 
-    const unwrapped = unwrapExtensionLookups(back).lookupList!
-      .lookups[0] as PairLookup
+    const unwrapped = back.lookupList!.lookups[0] as PairLookup
     expect(unwrapped.subtables.length).toBeGreaterThan(1)
     for (const first of glyphs) {
       for (const second of glyphs) {
@@ -127,8 +128,7 @@ describe('writing GPOS tables too big for 16-bit offsets', () => {
     }
     const back = readGposTable(new Reader(writeGposTable(tableWith(lookup))))
 
-    const unwrapped = unwrapExtensionLookups(back).lookupList!
-      .lookups[0] as MarkBaseLookup
+    const unwrapped = back.lookupList!.lookups[0] as MarkBaseLookup
     expect(unwrapped.subtables.length).toBeGreaterThan(1)
     for (let c = 0; c < classes; ++c) {
       for (const base of [0, 500, 999]) {

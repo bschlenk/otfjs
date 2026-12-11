@@ -347,9 +347,9 @@ const MarkMarkPos = s.format(
 )
 
 // Lookup type 9, which holds a subtable of another type behind a 32-bit
-// offset, for lookups too big for 16-bit ones. The writer lays out each
-// subtable with what it points to, so its 16-bit offsets reach them, and
-// moves lookups behind these when they don't fit otherwise
+// offset, for lookups too big for 16-bit ones. Only in the raw table:
+// readGposTable unwraps these, and writeGposTable moves lookups behind them
+// when they don't fit otherwise
 const ExtensionPos = s.format(
   'ExtensionPos',
   s.u16(),
@@ -391,8 +391,9 @@ const ExtensionPos = s.format(
   { field: 'posFormat' },
 )
 
-const Lookup = s.format(
-  'Lookup',
+/** A lookup as stored, which may be an extension lookup. */
+const RawLookup = s.format(
+  'RawLookup',
   s.u16(),
   {
     1: lookup('SingleLookup', SinglePos),
@@ -408,21 +409,25 @@ const Lookup = s.format(
   { field: 'lookupType' },
 )
 
-const LookupList = s.struct('LookupList', {
+const RawLookupList = s.struct('RawLookupList', {
   lookupCount: s.u16(),
-  lookups: s.array('lookupCount', s.offset16(Lookup)),
+  lookups: s.array('lookupCount', s.offset16(RawLookup)),
 })
 
-export const GposTable = s.versioned('GposTable', s.u32(), {
-  [0x00010000]: s.struct('GposTable10', {
+/**
+ * The GPOS table as stored, with extension lookups. `GposTable` is the
+ * table with them unwrapped.
+ */
+export const RawGposTable = s.versioned('RawGposTable', s.u32(), {
+  [0x00010000]: s.struct('RawGposTable10', {
     scriptList: s.offset16(ScriptList, { nullable: true }),
     featureList: s.offset16(FeatureList, { nullable: true }),
-    lookupList: s.offset16(LookupList, { nullable: true }),
+    lookupList: s.offset16(RawLookupList, { nullable: true }),
   }),
-  [0x00010001]: s.struct('GposTable11', {
+  [0x00010001]: s.struct('RawGposTable11', {
     scriptList: s.offset16(ScriptList, { nullable: true }),
     featureList: s.offset16(FeatureList, { nullable: true }),
-    lookupList: s.offset16(LookupList, { nullable: true }),
+    lookupList: s.offset16(RawLookupList, { nullable: true }),
     featureVariations: s.offset32(FeatureVariations, { nullable: true }),
   }),
 })

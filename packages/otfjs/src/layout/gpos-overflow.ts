@@ -8,13 +8,13 @@ import type {
   Extension,
   ExtensionLookup,
   ExtensionPos,
-  GposTable,
-  Lookup,
   MarkBasePosFormat1,
   PairPos,
   PairPosFormat1,
   PairPosFormat2,
   RangeRecord,
+  RawGposTable,
+  RawLookup,
   ValueFormat,
   ValueRecord,
 } from '../tables/gpos.gen.js'
@@ -29,50 +29,51 @@ import type {
  * changed.
  */
 export function resolveGposOverflow(
-  table: GposTable,
+  table: RawGposTable,
   error: OffsetOverflowError,
-): GposTable | null {
+): RawGposTable | null {
   const { lookupList } = table
   if (!lookupList) return null
   const { lookups } = lookupList
   const indices = new Map<unknown, number>(lookups.map((l, i) => [l, i]))
 
-  const promote = new Set<number>()
+  // How far offsets outside extension subtables reach past what fits
+  let excess = 0
   const split = new Map<number, Set<ExtensionPos>>()
-  let crowded = false
-  for (const { path, target } of error.overflows) {
+  for (const { path, target, offset, size } of error.overflows) {
     const keys = [...path, target]
     const at = keys.findIndex((key) => indices.has(key))
     if (at < 0) continue
-    // The lookup list's offset to the lookup
-    if (at === keys.length - 1) {
-      crowded = true
-      continue
-    }
     const index = indices.get(keys[at])!
-    if (lookups[index].lookupType !== 9) {
-      promote.add(index)
-    } else if (at + 2 < keys.length) {
+    if (at + 2 < keys.length && lookups[index].lookupType === 9) {
       // Inside an extension subtable: its own offsets don't fit
       const stubs = split.get(index) ?? new Set()
       stubs.add(keys[at + 1] as ExtensionPos)
       split.set(index, stubs)
+    } else {
+      excess = Math.max(excess, offset - (2 ** (size * 8) - 1))
     }
   }
 
-  // The lookups are out of reach of the lookup list: move the larger half
-  // of those that aren't extension lookups behind them
-  if (crowded && promote.size === 0 && split.size === 0) {
+  // Moving a lookup behind an extension lookup moves its subtables, and what
+  // they point to, out of the way of the rest. The largest go first, until
+  // they make up the excess, so as few as possible take the extra bytes
+  const promote = new Set<number>()
+  if (excess > 0) {
     const candidates = lookups
       .map((lookup, index) => ({ index, size: error.sizeOf(lookup) ?? 0 }))
       .filter(({ index }) => lookups[index].lookupType !== 9)
       .sort((a, b) => b.size - a.size)
-    const half = candidates.slice(0, Math.ceil(candidates.length / 2))
-    for (const { index } of half) promote.add(index)
+    let moved = 0
+    for (const { index, size } of candidates) {
+      if (moved >= excess) break
+      promote.add(index)
+      moved += size
+    }
   }
 
   let changed = false
-  const next = lookups.map((lookup, index): Lookup => {
+  const next = lookups.map((lookup, index): RawLookup => {
     if (promote.has(index) && lookup.lookupType !== 9) {
       changed = true
       return promoteLookup(lookup)
@@ -96,7 +97,9 @@ export function resolveGposOverflow(
 }
 
 /** `lookup` as an extension lookup, wrapping each of its subtables. */
-function promoteLookup(lookup: Exclude<Lookup, ExtensionLookup>): Lookup {
+function promoteLookup(
+  lookup: Exclude<RawLookup, ExtensionLookup>,
+): ExtensionLookup {
   const { lookupType, lookupFlag, subtables, markFilteringSet } = lookup
   const promoted: ExtensionLookup = {
     lookupType: 9,
