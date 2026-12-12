@@ -66,8 +66,8 @@ export function readGposTable(view: Reader): GposTable {
 /**
  * Writes `table`. If its 16-bit offsets can't reach what they point to,
  * however it's laid out, lookups are moved behind extension lookups, and
- * subtables behind those are split, until they can, as font compilers do.
- * `table` isn't changed, and reads back the same.
+ * subtables behind those are split, until they can. `table` isn't
+ * changed, and reads back the same.
  */
 export function writeGposTable(table: GposTable | RawGposTable): Uint8Array {
   for (let current: RawGposTable = table; ;) {

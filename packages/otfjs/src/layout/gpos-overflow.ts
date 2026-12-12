@@ -20,13 +20,12 @@ import type {
 } from '../tables/gpos.gen.js'
 
 /**
- * Changes `table` so the offsets `error` lists can fit, the way font
- * compilers do: a lookup they're in moves behind an extension lookup, so
- * each of its subtables is laid out on its own, and a subtable already
- * behind one is split in two. Pair positioning subtables are split by
- * first glyph or first class, and mark-to-base ones by mark class. Returns
- * a new table, sharing what didn't change, or null if nothing can be
- * changed.
+ * Changes `table` so the offsets `error` lists can fit: lookups move
+ * behind extension lookups, so each of their subtables is laid out on its
+ * own, and a subtable already behind one is split in two. Pair positioning
+ * subtables are split by first glyph or first class, and mark-to-base ones
+ * by mark class. Returns a new table, sharing what didn't change, or null
+ * if nothing can be changed.
  */
 export function resolveGposOverflow(
   table: RawGposTable,

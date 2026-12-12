@@ -1,5 +1,6 @@
 import { to2dot14, to16dot16 } from './bit.js'
 import { toLongDateTime } from './date.js'
+import { Heap } from './heap.js'
 import {
   assert,
   asUint8Array,
@@ -417,6 +418,8 @@ class TargetGraph {
   readonly #byKey = new Map<unknown, TargetNode>()
   /** Targets that may be the same, by `targetBucket`. */
   readonly #buckets = new Map<number, TargetNode[]>()
+  /** The last traversal of the nodes, which mark those they see with it. */
+  #visits = 0
 
   constructor(scratch: Writer, writeTarget: WriteTarget) {
     this.#scratch = scratch
@@ -432,6 +435,14 @@ class TargetGraph {
     root.edges = this.edges(offsets, start)
     root.position = 0
     return root
+  }
+
+  /**
+   * A number for a new traversal of the nodes, to mark those it sees with,
+   * so it can tell them apart without clearing marks left by earlier ones.
+   */
+  nextVisit(): number {
+    return ++this.#visits
   }
 
   /** The target written with `key`, if there is one. */
@@ -493,9 +504,6 @@ const MAX_OFFSET = [0, 0xff, 0xffff, 0xffffff, 0xffffffff]
 /** How many times to separate shared targets before giving up. */
 const MAX_ROUNDS = 64
 
-/** Marks nodes seen by a traversal. */
-let visits = 0
-
 /**
  * Lays out the targets `root` reaches, setting their positions relative to
  * it, and returns them in order, as `orderTargets` does.
@@ -506,7 +514,7 @@ let visits = 0
  */
 function layOut(root: TargetNode, graph: TargetGraph): TargetNode[] {
   for (let round = 1; ; ++round) {
-    collect(root)
+    collect(root, graph.nextVisit())
     const order = orderTargets(root)
 
     const overflows = findOverflows(root, order)
@@ -521,7 +529,7 @@ function layOut(root: TargetNode, graph: TargetGraph): TargetNode[] {
         })),
         (key) => {
           const node = graph.get(key)
-          return node && reachSize(node)
+          return node && reachSize(node, graph.nextVisit())
         },
       )
     }
@@ -606,9 +614,11 @@ function createNode(
   }
 }
 
-/** Counts the offsets to each target `root` reaches, afresh. */
-function collect(root: TargetNode) {
-  const visit = ++visits
+/**
+ * Counts the offsets to each target `root` reaches, afresh, marking them
+ * with `visit`.
+ */
+function collect(root: TargetNode, visit: number) {
   root.visit = visit
   const stack = [root]
   while (stack.length) {
@@ -676,10 +686,9 @@ function orderTargets(root: TargetNode): TargetNode[] {
 
 /**
  * The size of `start` and the targets it reaches with 16- and 24-bit
- * offsets, counting each once.
+ * offsets, counting each once, marking them with `visit`.
  */
-function reachSize(start: TargetNode): number {
-  const visit = ++visits
+function reachSize(start: TargetNode, visit: number): number {
   const nodes = [start]
   start.visit = visit
   let size = 0
@@ -744,51 +753,4 @@ function pathTo(node: TargetNode): unknown[] {
     path.push(n.key)
   }
   return path.reverse()
-}
-
-/** A binary heap, popping the least item by `compare`. */
-class Heap<T> {
-  readonly #items: T[] = []
-  readonly #compare: (a: T, b: T) => number
-
-  constructor(compare: (a: T, b: T) => number) {
-    this.#compare = compare
-  }
-
-  get size(): number {
-    return this.#items.length
-  }
-
-  push(item: T) {
-    const items = this.#items
-    let i = items.push(item) - 1
-    while (i > 0) {
-      const parent = (i - 1) >> 1
-      if (this.#compare(item, items[parent]) >= 0) break
-      items[i] = items[parent]
-      i = parent
-    }
-    items[i] = item
-  }
-
-  pop(): T {
-    const items = this.#items
-    const top = items[0]
-    const last = items.pop()!
-    const n = items.length
-    if (n === 0) return top
-    let i = 0
-    for (;;) {
-      let child = 2 * i + 1
-      if (child >= n) break
-      if (child + 1 < n && this.#compare(items[child + 1], items[child]) < 0) {
-        child++
-      }
-      if (this.#compare(items[child], last) >= 0) break
-      items[i] = items[child]
-      i = child
-    }
-    items[i] = last
-    return top
-  }
 }
