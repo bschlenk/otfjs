@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { Writer } from '../writer.js'
+import { OffsetOverflowError, Writer } from '../writer.js'
 
 describe('writer.ts', () => {
   describe('Writer', () => {
@@ -124,12 +124,12 @@ describe('writer.ts', () => {
       expect([...w.toBuffer()]).toEqual([
         ...[0, 6],
         ...[0, 6],
-        ...[0, 10],
+        ...[0, 9],
         // the two identical targets, written once
-        ...[1, 0, 3],
-        5,
+        ...[1, 0, 6],
         // the third differs only in what it points to
-        ...[1, 0, 3],
+        ...[1, 0, 4],
+        5,
         6,
       ])
     })
@@ -157,13 +157,14 @@ describe('writer.ts', () => {
       })
 
       expect([...w.toBuffer()]).toEqual([
+        ...[0, 5],
         ...[0, 4],
-        ...[0, 9],
+        // the smaller target first
+        3,
         // the nested table, its target, and its length
         ...[1, 0, 3],
         2,
         4,
-        3,
       ])
     })
 
@@ -192,6 +193,88 @@ describe('writer.ts', () => {
       ])
     })
 
+    it('lays out tables before what they point to, to keep it in reach', () => {
+      // A list of 3 tables, each pointing to 30,000 bytes. Depth first, the
+      // list's offset to the last table would be over 60,000 bytes.
+      const w = new Writer()
+      w.table(() => {
+        for (let i = 0; i < 3; ++i) {
+          w.offset16((w) => {
+            w.u8(i)
+            w.offset16((w) => {
+              w.u8(i)
+              w.skip(29_999)
+            })
+          })
+        }
+      })
+
+      const view = new DataView(w.data)
+      // The tables follow the list, each 3 bytes
+      expect([0, 1, 2].map((i) => view.getUint16(i * 2))).toEqual([6, 9, 12])
+      // Then what they point to, in order
+      expect(
+        [0, 1, 2].map((i) => 6 + i * 3 + view.getUint16(7 + i * 3)),
+      ).toEqual([15, 30_015, 60_015])
+    })
+
+    it('writes a shared target again for tables it is out of reach of', () => {
+      // Two tables of 40,000 bytes sharing a target, which can be in reach
+      // of only one of them
+      const w = new Writer()
+      const shared = (w: Writer) => w.u8(9)
+      w.table(() => {
+        for (let i = 0; i < 2; ++i) {
+          w.offset32((w) => {
+            w.offset16(shared, 'shared')
+            w.u8(i)
+            w.skip(40_000)
+          })
+        }
+      })
+
+      const bytes = w.toBuffer()
+      const view = new DataView(w.data)
+      const first = view.getUint32(0)
+      const second = view.getUint32(4)
+      expect(bytes[first + view.getUint16(first)]).toBe(9)
+      expect(bytes[second + view.getUint16(second)]).toBe(9)
+      expect(first + view.getUint16(first)).not.toBe(
+        second + view.getUint16(second),
+      )
+      // Each table, and the target twice
+      expect(bytes.length).toBe(8 + 2 * 40_003 + 2)
+    })
+
+    it('throws listing the offsets that overflow, with keys', () => {
+      const w = new Writer()
+      const list = { name: 'list' }
+      const big = { name: 'big' }
+      const leaf = { name: 'leaf' }
+      let error: unknown
+      try {
+        w.table(() => {
+          w.offset16((w) => {
+            w.offset16((w) => {
+              w.skip(70_000)
+              w.offset16((w) => w.u8(1), leaf)
+            }, big)
+          }, list)
+        })
+      } catch (e) {
+        error = e
+      }
+
+      expect(error).toBeInstanceOf(OffsetOverflowError)
+      const overflow = error as OffsetOverflowError
+      expect(overflow.overflows).toEqual([
+        { path: [list, big], target: leaf, offset: 70_002, size: 2 },
+      ])
+      expect(overflow.sizeOf(list)).toBe(2 + 70_002 + 1)
+      expect(overflow.sizeOf(big)).toBe(70_002 + 1)
+      expect(overflow.sizeOf({})).toBeUndefined()
+    })
+
     it('writes targets with the same key once', () => {
       const w = new Writer()
       let writes = 0
@@ -215,7 +298,7 @@ describe('writer.ts', () => {
           w.offset16((w) => w.u8(0))
           w.skip(0x10000)
         }),
-      ).toThrow(RangeError)
+      ).toThrow(OffsetOverflowError)
     })
 
     it('throws for offsets outside a table', () => {

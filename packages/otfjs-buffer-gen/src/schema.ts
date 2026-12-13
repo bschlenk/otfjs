@@ -268,14 +268,6 @@ export interface OffsetDef {
    * for targets that are bytes. Writers derive it from the target.
    */
   length?: string
-  /**
-   * Whether the target is laid out on its own, followed by everything it
-   * points to, rather than with the rest of the table's targets. Its
-   * targets aren't shared with the rest of the table. For subtables behind
-   * 32-bit offsets, like GPOS's extension subtables, whose 16-bit offsets
-   * must still reach their own targets.
-   */
-  separate: boolean
   doc?: string
 }
 
@@ -288,7 +280,6 @@ export interface CustomOptions {
 export interface OffsetOptions {
   nullable?: boolean
   length?: string
-  separate?: boolean
   doc?: string
 }
 
@@ -599,7 +590,7 @@ export const s = {
 function offset(
   type: OffsetDef['type'],
   target: OffsetTarget | (() => OffsetTarget),
-  { nullable = false, length, separate = false, doc }: OffsetOptions = {},
+  { nullable = false, length, doc }: OffsetOptions = {},
 ): OffsetDef {
   return {
     kind: 'offset',
@@ -611,7 +602,6 @@ function offset(
     },
     nullable,
     length,
-    separate,
     doc,
   }
 }

@@ -9,8 +9,13 @@ import {
   type Lookup,
   LookupFlag,
   type PairPosFormat1,
+  type RawGposTable,
+  type RawLookup,
   readGposTable,
+  readRawGposTable,
   ValueFormat,
+  writeGposTable,
+  writeRawGposTable,
 } from './gpos.js'
 
 describe('GPOS', () => {
@@ -61,8 +66,26 @@ describe('GPOS', () => {
 
   it('round-trips every lookup type', () => {
     const table = everyLookupTable()
-    const bytes = GposTableWriter.write(table)
-    expect(readGposTable(new Reader(bytes))).toEqual(table)
+    const bytes = writeRawGposTable(table)
+    expect(readRawGposTable(new Reader(bytes))).toEqual(table)
+  })
+
+  it('unwraps extension lookups', () => {
+    const raw = everyLookupTable()
+    const table = readGposTable(new Reader(writeRawGposTable(raw)))
+
+    const extension = raw.lookupList!.lookups[8]
+    if (extension.lookupType !== 9) throw new Error('expected an extension')
+    const { subtable } = extension.subtables[0].extension
+    expect(table.lookupList!.lookups[8]).toEqual({
+      lookupType: 2,
+      lookupFlag: extension.lookupFlag,
+      subtables: [subtable],
+    })
+    // Without them, it reads back the same
+    expect(readGposTable(new Reader(GposTableWriter.write(table)))).toEqual(
+      table,
+    )
   })
 
   it('writes subtables shared by several offsets once', () => {
@@ -97,7 +120,7 @@ describe('GPOS', () => {
       xAdvance: -20,
       xPlacement: 5,
     }
-    expect(() => GposTableWriter.write(table)).toThrow(
+    expect(() => writeGposTable(table)).toThrow(
       'xPlacement is only written when valueFormat.xPlacement',
     )
   })
@@ -107,7 +130,7 @@ describe('GPOS', () => {
     const markBase = table.lookupList!.lookups[3]
     if (markBase.lookupType !== 4) throw new Error('expected mark to base')
     markBase.subtables[0].baseArray.records[0].anchors.push(null)
-    expect(() => GposTableWriter.write(table)).toThrow(
+    expect(() => writeGposTable(table)).toThrow(
       'anchors has 3 items, but markClassCount is 2',
     )
   })
@@ -149,7 +172,7 @@ function emptyTable(): GposTable {
  * A table with a lookup of each type, every subtable format, feature
  * parameters, and feature variations.
  */
-function everyLookupTable(): GposTable {
+function everyLookupTable(): RawGposTable {
   const coverage: Coverage = { coverageFormat: 1, glyphArray: [1, 2] }
   const ranges: Coverage = {
     coverageFormat: 2,
@@ -180,7 +203,7 @@ function everyLookupTable(): GposTable {
   }
   const lookupRecords = [{ sequenceIndex: 0, lookupListIndex: 0 }]
 
-  const lookups: Lookup[] = [
+  const lookups: RawLookup[] = [
     {
       lookupType: 1,
       lookupFlag: flags,
