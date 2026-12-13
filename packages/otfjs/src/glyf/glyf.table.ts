@@ -51,3 +51,29 @@ export class LazyGlyfTable implements GlyfTable {
     return this.#view.subtable(offset, this.#loca[id + 1] - offset)
   }
 }
+
+/**
+ * Glyphs in glyph id order, as an array or a glyf table, as a glyf table.
+ * An array's glyph ids are its indexes.
+ */
+export function asGlyfTable(glyphs: readonly Glyf[] | GlyfTable): GlyfTable {
+  if (!isGlyfArray(glyphs)) return glyphs
+  return {
+    numGlyphs: glyphs.length,
+    get(id) {
+      const glyph = glyphs[id] as Glyf | undefined
+      assert(
+        glyph !== undefined,
+        `Glyph id ${id} is out of range; there are ${glyphs.length} glyphs`,
+      )
+      return glyph
+    },
+    [Symbol.iterator]: () => glyphs[Symbol.iterator](),
+  }
+}
+
+function isGlyfArray(
+  glyphs: readonly Glyf[] | GlyfTable,
+): glyphs is readonly Glyf[] {
+  return Array.isArray(glyphs)
+}

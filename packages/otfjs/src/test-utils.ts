@@ -2,11 +2,14 @@
 
 import { expect } from 'vitest'
 
+import { emptyGlyf } from './glyf/glyf.utils.js'
+import { GlyfCompositeFlags } from './tables/glyf.gen.js'
 import { HeadFlags, MacStyle } from './tables/head.gen.js'
 import { HeadTableWriter } from './tables/head.js'
 import { HheaTableWriter } from './tables/hhea.js'
 import { HmtxTableWriter } from './tables/hmtx.js'
 import { MaxpTableWriter } from './tables/maxp.js'
+import type { Glyf, GlyfComponent, GlyfSimple } from './types.js'
 
 /** Expect `point` to be within `digits` decimal places of (x, y). */
 export function expectPointCloseTo(
@@ -17,6 +20,56 @@ export function expectPointCloseTo(
 ) {
   expect(point.x).toBeCloseTo(x, digits)
   expect(point.y).toBeCloseTo(y, digits)
+}
+
+// Glyphs for test fonts.
+
+/** A simple glyph with one contour through `points`, all on the curve. */
+export function simpleGlyf(points: [number, number][]): GlyfSimple {
+  const xs = points.map(([x]) => x)
+  const ys = points.map(([, y]) => y)
+  return {
+    ...emptyGlyf(),
+    xMin: Math.min(...xs),
+    yMin: Math.min(...ys),
+    xMax: Math.max(...xs),
+    yMax: Math.max(...ys),
+    endPtsOfContours: [points.length - 1],
+    points: points.map(([x, y]) => ({ x, y, onCurve: true })),
+  }
+}
+
+/** A composite glyph, with its stored bounds zeroed. */
+export function compositeGlyf(
+  components: GlyfComponent[],
+  instructions: number[] = [],
+): Glyf {
+  return {
+    type: 'composite',
+    xMin: 0,
+    yMin: 0,
+    xMax: 0,
+    yMax: 0,
+    components,
+    instructions: new Uint8Array(instructions),
+  }
+}
+
+/** A composite glyph component with the given flags set. */
+export function component(
+  flags: Partial<GlyfCompositeFlags>,
+  glyphIndex: number,
+  arg1: number,
+  arg2: number,
+  extra: number[] = [],
+): GlyfComponent {
+  return {
+    flags: Object.assign(new GlyfCompositeFlags(), flags),
+    glyphIndex,
+    arg1,
+    arg2,
+    extra,
+  }
 }
 
 // Minimal tables for test fonts, with everything but what's given zeroed.
