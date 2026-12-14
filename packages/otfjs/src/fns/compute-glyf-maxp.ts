@@ -1,5 +1,5 @@
-import { MAX_COMPONENT_DEPTH } from '../glyf/glyf.flatten.js'
 import { asGlyfTable } from '../glyf/glyf.table.js'
+import { MAX_COMPONENT_DEPTH } from '../glyf/glyf.utils.js'
 import type { GlyfTable } from '../tables/glyf.js'
 import type { MaxpTable10 } from '../tables/maxp.js'
 import type { Glyf } from '../types.js'

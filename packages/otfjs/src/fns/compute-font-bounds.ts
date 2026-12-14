@@ -2,9 +2,10 @@ import type { GlyphBounds } from '../types.js'
 
 /**
  * The bounds of every glyph together, for the head table's `xMin`,
- * `yMin`, `xMax` and `yMax`. Takes each glyph's bounds, as
- * `computeGlyfBounds` returns them or as CFF outlines have them, with null
- * for glyphs without an outline. All zeros if no glyph has one.
+ * `yMin`, `xMax` and `yMax`. Takes each glyph's bounds as
+ * `computeGlyfBounds` returns them. Glyphs without an outline must have
+ * null bounds, not zeros, which would count as a point at the origin.
+ * All zeros if no glyph has an outline.
  */
 export function computeFontBounds(
   bounds: Iterable<GlyphBounds | null>,

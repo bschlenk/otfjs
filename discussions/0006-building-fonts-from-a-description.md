@@ -29,9 +29,9 @@ const maxp = { ...font.getTable('maxp'), ...computeGlyfMaxp(glyphs) }
 const { hmtx, hhea } = compileHorizontalMetrics(advanceWidths, bounds)
 ```
 
-- **Glyph ids are array indexes.** The glyf table has no ids of its own: glyph _i_ is the _i_th glyph loca points to. Functions that look up components take either an array or a `GlyfTable` read from a font.
-- **Each glyph's bounds are computed once** and passed to the functions that need them, so head's bounds, the left side bearings and hhea's minimums agree. They're measured from points, not the bounds a glyph stores, so they're right for glyphs that were built or edited. Glyphs without points have null bounds.
-- **maxp's hinting fields stay as the font has them.** Stack, storage, function and twilight point counts depend on what the hinting programs do, which only running them can tell. fontTools leaves them alone too. `maxSizeOfInstructions` can be read from the glyphs, so it's computed.
+- **Glyph ids are array indexes.** The glyf table has no ids of its own: glyph _i_ is the _i_th glyph loca points to, and composites refer to their components by id. Functions that look up components take either an array or a `GlyfTable` read from a font. Only these functions see ids; a description refers to glyphs by name (below).
+- **Each glyph's bounds are computed once** and passed to the functions that need them, so head's bounds, the left side bearings and hhea's minimums agree. They're measured from points, not the bounds a glyph stores, so they're right for glyphs that were built or edited. Glyphs without points have null bounds, never zeros, which would count as a point at the origin. CFF glyphs from `getGlyph` have zero bounds when they're empty, so compiling CFF will need its own bounds function that follows the same rule.
+- **maxp's hinting fields stay as the font has them.** Stack, storage, function and twilight point counts depend on what the hinting programs do, which only running them can tell. fontTools leaves them alone too. `maxSizeOfInstructions` can be read from the glyphs, so it's computed. A font built without hinting, like most fonts built from scratch, gets the values fontTools' `FontBuilder` writes: `maxZones` 2 and the rest 0. A description with hinting programs would have to give them, until the hinting VM can find them by running the programs.
 - **There's no function that takes a `Font` and returns its tables recalculated.** It would have to guess which tables the caller changed, and the spreads already do the job.
 
 ### Compiling a description
@@ -63,7 +63,9 @@ interface GlyphSource {
 }
 ```
 
-Glyphs refer to each other by name, so the caller never sees glyph ids. Every table is derived from the description: glyf and loca, head, maxp, hmtx and hhea, cmap, OS/2's fields that depend on glyphs, post's glyph names, and the name records.
+Glyphs refer to each other by name, so the caller never sees glyph ids, and adding a glyph never means renumbering others. `compileFont` chooses the glyph order. Order affects size, so it could choose one that saves bytes: consecutive code points on consecutive ids need fewer cmap segments, glyphs sharing an advance at the end store it once in hmtx, and coverage tables and class definitions are smaller when their glyphs fall in ranges.
+
+`codePoints` is a list because one glyph can stand for several code points, like the space and no-break space. Ligatures aren't in cmap: they're GSUB substitutions from a sequence of glyphs to one glyph, which UFO keeps in its feature file. A description can't include them until GSUB is generated. Every table is derived from the description: glyf and loca, head, maxp, hmtx and hhea, cmap, OS/2's fields that depend on glyphs, post's glyph names, and the name records.
 
 Following UFO answers questions about what belongs in the description and what it's called, and a later UFO reader would map onto it directly.
 

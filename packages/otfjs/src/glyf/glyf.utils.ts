@@ -3,6 +3,9 @@ import * as mat from '@bschlenk/mat'
 import type { Glyf, GlyfComponent, GlyfSimple } from '../types.js'
 import { EMPTY_U8_ARRAY } from '../utils/utils.js'
 
+// Composites nest a few levels at most; this only stops reference cycles
+export const MAX_COMPONENT_DEPTH = 64
+
 export function emptyGlyf(): GlyfSimple {
   return {
     type: 'simple',

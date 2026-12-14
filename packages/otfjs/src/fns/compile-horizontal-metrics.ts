@@ -26,9 +26,10 @@ export interface CompiledHorizontalMetrics {
  * (nearly all) require. Advances repeated at the end are stored once, as
  * the hmtx table allows.
  *
- * Takes each glyph's bounds as `computeGlyfBounds` returns them, with
- * null for glyphs without an outline; those don't count toward the
- * hhea side bearings and extent.
+ * Takes each glyph's bounds as `computeGlyfBounds` returns them. Glyphs
+ * without an outline must have null bounds, not zeros, which would count
+ * as a point at the origin: they don't count toward the hhea side
+ * bearings and extent.
  */
 export function compileHorizontalMetrics(
   advanceWidths: readonly number[],
@@ -39,6 +40,9 @@ export function compileHorizontalMetrics(
     `There are ${advanceWidths.length} advance widths for ${bounds.length} glyphs`,
   )
 
+  // hmtx stores an advance for the first `numberOfHMetrics` glyphs, and
+  // only a left side bearing for the rest, which all take the last
+  // advance. So advances repeated at the end are stored once.
   let numberOfHMetrics = advanceWidths.length
   while (
     numberOfHMetrics > 1 &&
@@ -48,15 +52,11 @@ export function compileHorizontalMetrics(
   }
 
   const hmtx: HmtxTable = { longHorMetrics: [], leftSideBearings: [] }
-  const hhea: HorizontalHeaderMetrics = {
-    numberOfHMetrics,
-    advanceWidthMax: 0,
-    minLeftSideBearing: 0,
-    minRightSideBearing: 0,
-    xMaxExtent: 0,
-  }
+  let advanceWidthMax = 0
+  let minLeftSideBearing = Infinity
+  let minRightSideBearing = Infinity
+  let xMaxExtent = -Infinity
 
-  let measured = false
   for (let id = 0; id < advanceWidths.length; ++id) {
     const advanceWidth = advanceWidths[id]
     const b = bounds[id]
@@ -68,24 +68,23 @@ export function compileHorizontalMetrics(
       hmtx.leftSideBearings.push(leftSideBearing)
     }
 
-    hhea.advanceWidthMax = Math.max(hhea.advanceWidthMax, advanceWidth)
+    advanceWidthMax = Math.max(advanceWidthMax, advanceWidth)
     if (!b) continue
 
     // With the left side bearing at xMin, the extent is xMax
-    const rightSideBearing = advanceWidth - b.xMax
-    if (measured) {
-      hhea.minLeftSideBearing = Math.min(hhea.minLeftSideBearing, b.xMin)
-      hhea.minRightSideBearing = Math.min(
-        hhea.minRightSideBearing,
-        rightSideBearing,
-      )
-      hhea.xMaxExtent = Math.max(hhea.xMaxExtent, b.xMax)
-    } else {
-      hhea.minLeftSideBearing = b.xMin
-      hhea.minRightSideBearing = rightSideBearing
-      hhea.xMaxExtent = b.xMax
-      measured = true
-    }
+    minLeftSideBearing = Math.min(minLeftSideBearing, b.xMin)
+    minRightSideBearing = Math.min(minRightSideBearing, advanceWidth - b.xMax)
+    xMaxExtent = Math.max(xMaxExtent, b.xMax)
+  }
+
+  // Without any outlines, the side bearings and extent are 0
+  const hasOutlines = xMaxExtent !== -Infinity
+  const hhea: HorizontalHeaderMetrics = {
+    numberOfHMetrics,
+    advanceWidthMax,
+    minLeftSideBearing: hasOutlines ? minLeftSideBearing : 0,
+    minRightSideBearing: hasOutlines ? minRightSideBearing : 0,
+    xMaxExtent: hasOutlines ? xMaxExtent : 0,
   }
 
   return { hmtx, hhea }

@@ -1,13 +1,14 @@
-import { flattenGlyfIn } from '../glyf/glyf.flatten.js'
 import { asGlyfTable } from '../glyf/glyf.table.js'
 import type { GlyfTable } from '../tables/glyf.js'
 import type { Glyf, GlyphBounds } from '../types.js'
+import { flattenGlyf } from './flatten-glyf.js'
 
 /**
  * Each glyph's bounds, found from its points rather than the bounds it
  * stores, so they're right for glyphs that were built or edited. Composite
  * glyphs are measured with their components transformed. Glyphs without
- * points, like the space, get null.
+ * points, like the space, get null, never zero bounds, so they can't be
+ * mistaken for an outline at the origin.
  *
  * Takes glyphs in glyph id order: an array, whose indexes are the ids, or
  * a glyf table read from a font. Bounds are rounded to whole units, as the
@@ -19,7 +20,7 @@ export function computeGlyfBounds(
   const glyf = asGlyfTable(glyphs)
   const bounds = new Array<GlyphBounds | null>(glyf.numGlyphs)
   for (let id = 0; id < glyf.numGlyphs; ++id) {
-    bounds[id] = pointBounds(flattenGlyfIn(glyf, id).points)
+    bounds[id] = pointBounds(flattenGlyf(glyf, id).points)
   }
   return bounds
 }

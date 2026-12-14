@@ -1,7 +1,7 @@
 import { readCffOutline } from '../cff/cff.outline.js'
 import type { FontHandle } from '../font-handle.js'
 import { CffTableReader, CffTag } from '../tables/cff.js'
-import { GlyfTag } from '../tables/glyf.js'
+import { GlyfTableReader, GlyfTag } from '../tables/glyf.js'
 import { HmtxTableReader } from '../tables/hmtx.js'
 import type { Glyph } from '../types.js'
 import { flattenGlyf } from './flatten-glyf.js'
@@ -27,5 +27,9 @@ export function getGlyph(font: FontHandle, id: number): Glyph {
     return { ...outline, id, advanceWidth }
   }
 
-  return { ...flattenGlyf(font, id), id, advanceWidth }
+  return {
+    ...flattenGlyf(font.readTable(GlyfTableReader), id),
+    id,
+    advanceWidth,
+  }
 }
