@@ -1,7 +1,7 @@
+import { flattenComposite } from '../glyf/glyf.composite.js'
 import { asGlyfTable } from '../glyf/glyf.table.js'
 import type { GlyfTable } from '../tables/glyf.js'
 import type { Glyf, GlyphBounds } from '../types.js'
-import { flattenGlyf } from './flatten-glyf.js'
 
 /**
  * Each glyph's bounds, found from its points rather than the bounds it
@@ -20,7 +20,7 @@ export function computeGlyfBounds(
   const glyf = asGlyfTable(glyphs)
   const bounds = new Array<GlyphBounds | null>(glyf.numGlyphs)
   for (let id = 0; id < glyf.numGlyphs; ++id) {
-    bounds[id] = pointBounds(flattenGlyf(glyf, id).points)
+    bounds[id] = pointBounds(flattenComposite(glyf, id).points)
   }
   return bounds
 }
