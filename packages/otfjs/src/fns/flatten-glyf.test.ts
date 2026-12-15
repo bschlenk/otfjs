@@ -3,9 +3,16 @@ import { describe, expect, it } from 'vitest'
 import { buildFont } from '../font-builder.js'
 import { FontHandle } from '../font-handle.js'
 import { emptyGlyf } from '../glyf/glyf.utils.js'
-import { GlyfCompositeFlags } from '../tables/glyf.gen.js'
-import { headTable, hheaTable, hmtxTable, maxpTable } from '../test-utils.js'
-import type { Glyf, GlyfComponent, GlyfSimple } from '../types.js'
+import {
+  component,
+  compositeGlyf,
+  headTable,
+  hheaTable,
+  hmtxTable,
+  maxpTable,
+  simpleGlyf,
+} from '../test-utils.js'
+import type { Glyf } from '../types.js'
 import { compileGlyfLoca } from './compile-glyf-loca.js'
 import { flattenGlyf } from './flatten-glyf.js'
 
@@ -52,6 +59,53 @@ describe('flattenGlyf', () => {
       [60, -20],
       [60, -10],
       [50, -10],
+    ])
+  })
+
+  it('scales a component before adding its offset', () => {
+    const composite = compositeGlyf([
+      component({ argsAreXYValues: true, weHaveAScale: true }, 2, 50, 0, [1.5]),
+    ])
+    const glyph = flattenGlyf(fontWith([square, dot, composite]), 3)
+    expect(xys(glyph.points)).toEqual([
+      [50, 0],
+      [65, 0],
+      [65, 15],
+      [50, 15],
+    ])
+  })
+
+  it('scales the offset too when the component says to', () => {
+    const flags = {
+      argsAreXYValues: true,
+      weHaveAScale: true,
+      scaledComponentOffset: true,
+    }
+    const composite = compositeGlyf([component(flags, 2, 50, 0, [1.5])])
+    const glyph = flattenGlyf(fontWith([square, dot, composite]), 3)
+    expect(xys(glyph.points)).toEqual([
+      [75, 0],
+      [90, 0],
+      [90, 15],
+      [75, 15],
+    ])
+  })
+
+  it('rounds a scaled offset to the grid, but not the points', () => {
+    // the offset scales to (6.25, 6.25) and rounds to (6, 6)
+    const flags = {
+      argsAreXYValues: true,
+      roundXYToGrid: true,
+      weHaveAScale: true,
+      scaledComponentOffset: true,
+    }
+    const composite = compositeGlyf([component(flags, 2, 5, 5, [1.25])])
+    const glyph = flattenGlyf(fontWith([square, dot, composite]), 3)
+    expect(xys(glyph.points)).toEqual([
+      [6, 6],
+      [18.5, 6],
+      [18.5, 18.5],
+      [6, 18.5],
     ])
   })
 
@@ -118,51 +172,6 @@ function fontWith(glyphs: Glyf[]) {
       },
     }),
   )
-}
-
-function simpleGlyf(points: [number, number][]): GlyfSimple {
-  const xs = points.map(([x]) => x)
-  const ys = points.map(([, y]) => y)
-  return {
-    ...emptyGlyf(),
-    xMin: Math.min(...xs),
-    yMin: Math.min(...ys),
-    xMax: Math.max(...xs),
-    yMax: Math.max(...ys),
-    endPtsOfContours: [points.length - 1],
-    points: points.map(([x, y]) => ({ x, y, onCurve: true })),
-  }
-}
-
-function compositeGlyf(
-  components: GlyfComponent[],
-  instructions: number[] = [],
-): Glyf {
-  return {
-    type: 'composite',
-    xMin: 0,
-    yMin: 0,
-    xMax: 0,
-    yMax: 0,
-    components,
-    instructions: new Uint8Array(instructions),
-  }
-}
-
-function component(
-  flags: Partial<GlyfCompositeFlags>,
-  glyphIndex: number,
-  arg1: number,
-  arg2: number,
-  extra: number[] = [],
-): GlyfComponent {
-  return {
-    flags: Object.assign(new GlyfCompositeFlags(), flags),
-    glyphIndex,
-    arg1,
-    arg2,
-    extra,
-  }
 }
 
 function xys(points: { x: number; y: number }[]) {

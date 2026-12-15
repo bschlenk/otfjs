@@ -3,6 +3,9 @@ import * as mat from '@bschlenk/mat'
 import type { Glyf, GlyfComponent, GlyfSimple } from '../types.js'
 import { EMPTY_U8_ARRAY } from '../utils/utils.js'
 
+// Composites nest a few levels at most; this only stops reference cycles
+export const MAX_COMPONENT_DEPTH = 64
+
 export function emptyGlyf(): GlyfSimple {
   return {
     type: 'simple',
@@ -54,12 +57,23 @@ export function glyfComponentMatrix({
       break
   }
 
+  // `mat.mult(a, b)` applies `b` first. The offset is added after scaling
+  // unless the flags say to scale it too.
   if (flags.argsAreXYValues) {
     const translation = mat.translate(arg1, arg2)
     matrix =
       xAndYAreScaled ?
-        mat.mult(translation, matrix)
-      : mat.mult(matrix, translation)
+        mat.mult(matrix, translation)
+      : mat.mult(translation, matrix)
+
+    // A scaled offset can be fractional; the flag rounds it, not the points
+    if (xAndYAreScaled && flags.roundXYToGrid) {
+      matrix = {
+        ...matrix,
+        tx: Math.round(matrix.tx),
+        ty: Math.round(matrix.ty),
+      }
+    }
   }
 
   return matrix
