@@ -10,6 +10,10 @@ otfjs will eventually need to explain why someone would pick it over fontkit or 
 - **Performance.** Tables are read lazily and cached, and glyf glyphs are decoded only when asked for. No performance claims until #67 measures otfjs against fontkit and opentype.js on the same fonts.
 - **Completeness.** Reading and writing the whole format, with round trips that give back the same font (0004), in TypeScript with typed plain data. "fontTools for the web" is the goal.
 
+- **Smaller output.** Where the format leaves a choice, the writers make the smallest table every reader handles, rather than the one other tools have settled on. Each is measured against the original fonts and fontTools, on the local fonts, and read back with fontTools or HarfBuzz to check nothing changed. So far:
+  - **cmap format 4** is 9.2% smaller than the originals in total, and none is larger (#82). fontTools gives about the originals' size. The gain is from filling small gaps between code points with zeros, which costs less than starting a new segment.
+  - **GPOS** is 0.19% smaller than the originals in total (#79), mostly from leaving out extension lookups the original compilers didn't need. 10 tables are still larger than the original, by up to 3.75%.
+
 The inspection and debugging tools, such as the hinting VM and the UI, are a further strength.
 
 ## Gaps to close before comparing
