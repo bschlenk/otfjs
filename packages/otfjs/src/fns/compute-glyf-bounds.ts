@@ -42,14 +42,9 @@ function pointBounds(
   }
 
   return {
-    xMin: round(xMin),
-    yMin: round(yMin),
-    xMax: round(xMax),
-    yMax: round(yMax),
+    xMin: Math.round(xMin),
+    yMin: Math.round(yMin),
+    xMax: Math.round(xMax),
+    yMax: Math.round(yMax),
   }
-}
-
-// Halves round up
-function round(n: number) {
-  return Math.floor(n + 0.5)
 }

@@ -13,5 +13,5 @@ export function computeAverageCharWidth(
     total += width
     ++count
   }
-  return count === 0 ? 0 : Math.floor(total / count + 0.5)
+  return count === 0 ? 0 : Math.round(total / count)
 }
