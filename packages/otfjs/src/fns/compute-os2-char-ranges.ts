@@ -13,18 +13,18 @@ export type OS2CharRanges = Pick<
   | 'ulUnicodeRange4'
 >
 
-// Set for any code point above U+FFFF, as well as for its own block
+/** Set for any code point above U+FFFF, as well as for its own block. */
 const NON_PLANE_0_BIT = 57
 
 /**
  * The OS/2 fields found from the code points the font maps: the first and
  * last, capped at U+FFFF as the fields require, and the Unicode range
- * bits, one for each block of the spec's table that has at least one of
- * them, as fontTools sets them.
+ * bits, one for each of the spec's blocks with at least one of them.
  */
 export function computeOS2CharRanges(
   codePoints: Iterable<number>,
 ): OS2CharRanges {
+  const { starts, bits } = unicodeBlocks()
   const ranges = [0, 0, 0, 0]
   let first = Infinity
   let last = -Infinity
@@ -33,10 +33,9 @@ export function computeOS2CharRanges(
     if (c < first) first = c
     if (c > last) last = c
 
-    const i = lowerBound(UNICODE_RANGE_BLOCKS, c, (block) => block[1])
-    const block = UNICODE_RANGE_BLOCKS[i] as
-      (typeof UNICODE_RANGE_BLOCKS)[number] | undefined
-    if (block && block[0] <= c) setBit(ranges, block[2])
+    // The block that starts last at or before c
+    const bit = bits[lowerBound(starts, c + 1, (start) => start) - 1]
+    if (bit >= 0) setBit(ranges, bit)
     if (c > 0xffff) setBit(ranges, NON_PLANE_0_BIT)
   }
 
@@ -49,6 +48,19 @@ export function computeOS2CharRanges(
     ulUnicodeRange3: ranges[2] >>> 0,
     ulUnicodeRange4: ranges[3] >>> 0,
   }
+}
+
+/** Each block's start and bit, from the distances the table stores. */
+function unicodeBlocks() {
+  const starts: number[] = []
+  const bits: number[] = []
+  let start = 0
+  for (let i = 0; i < UNICODE_RANGE_BLOCKS.length; i += 2) {
+    start += UNICODE_RANGE_BLOCKS[i]
+    starts.push(start)
+    bits.push(UNICODE_RANGE_BLOCKS[i + 1])
+  }
+  return { starts, bits }
 }
 
 function setBit(ranges: number[], bit: number) {

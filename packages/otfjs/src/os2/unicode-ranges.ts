@@ -2,181 +2,212 @@
 // https://learn.microsoft.com/en-us/typography/opentype/spec/os2#ulunicoderange1-bits-031ulunicoderange2-bits-3263ulunicoderange3-bits-6495ulunicoderange4-bits-96127
 
 /**
- * Each block as `[start, end, bit]`, sorted by start. Blocks don't
- * overlap, and several blocks can share a bit.
+ * The spec's blocks as pairs of numbers, sorted by code point: how far a
+ * block starts after the one before, and its bit, or -1 for code points
+ * in no block. Each runs until the next one starts. Storing the distance
+ * between starts, rather than each start and end, keeps this small.
  */
-export const UNICODE_RANGE_BLOCKS: readonly (readonly [
-  number,
-  number,
-  number,
-])[] = [
-  [0x0000, 0x007f, 0], // Basic Latin
-  [0x0080, 0x00ff, 1], // Latin-1 Supplement
-  [0x0100, 0x017f, 2], // Latin Extended-A
-  [0x0180, 0x024f, 3], // Latin Extended-B
-  [0x0250, 0x02af, 4], // IPA Extensions
-  [0x02b0, 0x02ff, 5], // Spacing Modifier Letters
-  [0x0300, 0x036f, 6], // Combining Diacritical Marks
-  [0x0370, 0x03ff, 7], // Greek and Coptic
-  [0x0400, 0x04ff, 9], // Cyrillic
-  [0x0500, 0x052f, 9], // Cyrillic Supplement
-  [0x0530, 0x058f, 10], // Armenian
-  [0x0590, 0x05ff, 11], // Hebrew
-  [0x0600, 0x06ff, 13], // Arabic
-  [0x0700, 0x074f, 71], // Syriac
-  [0x0750, 0x077f, 13], // Arabic Supplement
-  [0x0780, 0x07bf, 72], // Thaana
-  [0x07c0, 0x07ff, 14], // NKo
-  [0x0900, 0x097f, 15], // Devanagari
-  [0x0980, 0x09ff, 16], // Bengali
-  [0x0a00, 0x0a7f, 17], // Gurmukhi
-  [0x0a80, 0x0aff, 18], // Gujarati
-  [0x0b00, 0x0b7f, 19], // Oriya
-  [0x0b80, 0x0bff, 20], // Tamil
-  [0x0c00, 0x0c7f, 21], // Telugu
-  [0x0c80, 0x0cff, 22], // Kannada
-  [0x0d00, 0x0d7f, 23], // Malayalam
-  [0x0d80, 0x0dff, 73], // Sinhala
-  [0x0e00, 0x0e7f, 24], // Thai
-  [0x0e80, 0x0eff, 25], // Lao
-  [0x0f00, 0x0fff, 70], // Tibetan
-  [0x1000, 0x109f, 74], // Myanmar
-  [0x10a0, 0x10ff, 26], // Georgian
-  [0x1100, 0x11ff, 28], // Hangul Jamo
-  [0x1200, 0x137f, 75], // Ethiopic
-  [0x1380, 0x139f, 75], // Ethiopic Supplement
-  [0x13a0, 0x13ff, 76], // Cherokee
-  [0x1400, 0x167f, 77], // Unified Canadian Aboriginal Syllabics
-  [0x1680, 0x169f, 78], // Ogham
-  [0x16a0, 0x16ff, 79], // Runic
-  [0x1700, 0x171f, 84], // Tagalog
-  [0x1720, 0x173f, 84], // Hanunoo
-  [0x1740, 0x175f, 84], // Buhid
-  [0x1760, 0x177f, 84], // Tagbanwa
-  [0x1780, 0x17ff, 80], // Khmer
-  [0x1800, 0x18af, 81], // Mongolian
-  [0x1900, 0x194f, 93], // Limbu
-  [0x1950, 0x197f, 94], // Tai Le
-  [0x1980, 0x19df, 95], // New Tai Lue
-  [0x19e0, 0x19ff, 80], // Khmer Symbols
-  [0x1a00, 0x1a1f, 96], // Buginese
-  [0x1b00, 0x1b7f, 27], // Balinese
-  [0x1b80, 0x1bbf, 112], // Sundanese
-  [0x1c00, 0x1c4f, 113], // Lepcha
-  [0x1c50, 0x1c7f, 114], // Ol Chiki
-  [0x1d00, 0x1d7f, 4], // Phonetic Extensions
-  [0x1d80, 0x1dbf, 4], // Phonetic Extensions Supplement
-  [0x1dc0, 0x1dff, 6], // Combining Diacritical Marks Supplement
-  [0x1e00, 0x1eff, 29], // Latin Extended Additional
-  [0x1f00, 0x1fff, 30], // Greek Extended
-  [0x2000, 0x206f, 31], // General Punctuation
-  [0x2070, 0x209f, 32], // Superscripts And Subscripts
-  [0x20a0, 0x20cf, 33], // Currency Symbols
-  [0x20d0, 0x20ff, 34], // Combining Diacritical Marks For Symbols
-  [0x2100, 0x214f, 35], // Letterlike Symbols
-  [0x2150, 0x218f, 36], // Number Forms
-  [0x2190, 0x21ff, 37], // Arrows
-  [0x2200, 0x22ff, 38], // Mathematical Operators
-  [0x2300, 0x23ff, 39], // Miscellaneous Technical
-  [0x2400, 0x243f, 40], // Control Pictures
-  [0x2440, 0x245f, 41], // Optical Character Recognition
-  [0x2460, 0x24ff, 42], // Enclosed Alphanumerics
-  [0x2500, 0x257f, 43], // Box Drawing
-  [0x2580, 0x259f, 44], // Block Elements
-  [0x25a0, 0x25ff, 45], // Geometric Shapes
-  [0x2600, 0x26ff, 46], // Miscellaneous Symbols
-  [0x2700, 0x27bf, 47], // Dingbats
-  [0x27c0, 0x27ef, 38], // Miscellaneous Mathematical Symbols-A
-  [0x27f0, 0x27ff, 37], // Supplemental Arrows-A
-  [0x2800, 0x28ff, 82], // Braille Patterns
-  [0x2900, 0x297f, 37], // Supplemental Arrows-B
-  [0x2980, 0x29ff, 38], // Miscellaneous Mathematical Symbols-B
-  [0x2a00, 0x2aff, 38], // Supplemental Mathematical Operators
-  [0x2b00, 0x2bff, 37], // Miscellaneous Symbols and Arrows
-  [0x2c00, 0x2c5f, 97], // Glagolitic
-  [0x2c60, 0x2c7f, 29], // Latin Extended-C
-  [0x2c80, 0x2cff, 8], // Coptic
-  [0x2d00, 0x2d2f, 26], // Georgian Supplement
-  [0x2d30, 0x2d7f, 98], // Tifinagh
-  [0x2d80, 0x2ddf, 75], // Ethiopic Extended
-  [0x2de0, 0x2dff, 9], // Cyrillic Extended-A
-  [0x2e00, 0x2e7f, 31], // Supplemental Punctuation
-  [0x2e80, 0x2eff, 59], // CJK Radicals Supplement
-  [0x2f00, 0x2fdf, 59], // Kangxi Radicals
-  [0x2ff0, 0x2fff, 59], // Ideographic Description Characters
-  [0x3000, 0x303f, 48], // CJK Symbols And Punctuation
-  [0x3040, 0x309f, 49], // Hiragana
-  [0x30a0, 0x30ff, 50], // Katakana
-  [0x3100, 0x312f, 51], // Bopomofo
-  [0x3130, 0x318f, 52], // Hangul Compatibility Jamo
-  [0x3190, 0x319f, 59], // Kanbun
-  [0x31a0, 0x31bf, 51], // Bopomofo Extended
-  [0x31c0, 0x31ef, 61], // CJK Strokes
-  [0x31f0, 0x31ff, 50], // Katakana Phonetic Extensions
-  [0x3200, 0x32ff, 54], // Enclosed CJK Letters And Months
-  [0x3300, 0x33ff, 55], // CJK Compatibility
-  [0x3400, 0x4dbf, 59], // CJK Unified Ideographs Extension A
-  [0x4dc0, 0x4dff, 99], // Yijing Hexagram Symbols
-  [0x4e00, 0x9fff, 59], // CJK Unified Ideographs
-  [0xa000, 0xa48f, 83], // Yi Syllables
-  [0xa490, 0xa4cf, 83], // Yi Radicals
-  [0xa500, 0xa63f, 12], // Vai
-  [0xa640, 0xa69f, 9], // Cyrillic Extended-B
-  [0xa700, 0xa71f, 5], // Modifier Tone Letters
-  [0xa720, 0xa7ff, 29], // Latin Extended-D
-  [0xa800, 0xa82f, 100], // Syloti Nagri
-  [0xa840, 0xa87f, 53], // Phags-pa
-  [0xa880, 0xa8df, 115], // Saurashtra
-  [0xa900, 0xa92f, 116], // Kayah Li
-  [0xa930, 0xa95f, 117], // Rejang
-  [0xaa00, 0xaa5f, 118], // Cham
-  [0xac00, 0xd7af, 56], // Hangul Syllables
-  [0xd800, 0xdfff, 57], // Non-Plane 0 *
-  [0xe000, 0xf8ff, 60], // Private Use Area (plane 0)
-  [0xf900, 0xfaff, 61], // CJK Compatibility Ideographs
-  [0xfb00, 0xfb4f, 62], // Alphabetic Presentation Forms
-  [0xfb50, 0xfdff, 63], // Arabic Presentation Forms-A
-  [0xfe00, 0xfe0f, 91], // Variation Selectors
-  [0xfe10, 0xfe1f, 65], // Vertical Forms
-  [0xfe20, 0xfe2f, 64], // Combining Half Marks
-  [0xfe30, 0xfe4f, 65], // CJK Compatibility Forms
-  [0xfe50, 0xfe6f, 66], // Small Form Variants
-  [0xfe70, 0xfeff, 67], // Arabic Presentation Forms-B
-  [0xff00, 0xffef, 68], // Halfwidth And Fullwidth Forms
-  [0xfff0, 0xffff, 69], // Specials
-  [0x10000, 0x1007f, 101], // Linear B Syllabary
-  [0x10080, 0x100ff, 101], // Linear B Ideograms
-  [0x10100, 0x1013f, 101], // Aegean Numbers
-  [0x10140, 0x1018f, 102], // Ancient Greek Numbers
-  [0x10190, 0x101cf, 119], // Ancient Symbols
-  [0x101d0, 0x101ff, 120], // Phaistos Disc
-  [0x10280, 0x1029f, 121], // Lycian
-  [0x102a0, 0x102df, 121], // Carian
-  [0x10300, 0x1032f, 85], // Old Italic
-  [0x10330, 0x1034f, 86], // Gothic
-  [0x10380, 0x1039f, 103], // Ugaritic
-  [0x103a0, 0x103df, 104], // Old Persian
-  [0x10400, 0x1044f, 87], // Deseret
-  [0x10450, 0x1047f, 105], // Shavian
-  [0x10480, 0x104af, 106], // Osmanya
-  [0x10800, 0x1083f, 107], // Cypriot Syllabary
-  [0x10900, 0x1091f, 58], // Phoenician
-  [0x10920, 0x1093f, 121], // Lydian
-  [0x10a00, 0x10a5f, 108], // Kharoshthi
-  [0x12000, 0x123ff, 110], // Cuneiform
-  [0x12400, 0x1247f, 110], // Cuneiform Numbers and Punctuation
-  [0x1d000, 0x1d0ff, 88], // Byzantine Musical Symbols
-  [0x1d100, 0x1d1ff, 88], // Musical Symbols
-  [0x1d200, 0x1d24f, 88], // Ancient Greek Musical Notation
-  [0x1d300, 0x1d35f, 109], // Tai Xuan Jing Symbols
-  [0x1d360, 0x1d37f, 111], // Counting Rod Numerals
-  [0x1d400, 0x1d7ff, 89], // Mathematical Alphanumeric Symbols
-  [0x1f000, 0x1f02f, 122], // Mahjong Tiles
-  [0x1f030, 0x1f09f, 122], // Domino Tiles
-  [0x20000, 0x2a6df, 59], // CJK Unified Ideographs Extension B
-  [0x2f800, 0x2fa1f, 61], // CJK Compatibility Ideographs Supplement
-  [0xe0000, 0xe007f, 92], // Tags
-  [0xe0100, 0xe01ef, 91], // Variation Selectors Supplement
-  [0xf0000, 0xffffd, 90], // Private Use (plane 15)
-  [0x100000, 0x10fffd, 90], // Private Use (plane 16)
+// prettier-ignore
+export const UNICODE_RANGE_BLOCKS: readonly number[] = [
+  0, 0, // U+0000 Basic Latin
+  128, 1, // U+0080 Latin-1 Supplement
+  128, 2, // U+0100 Latin Extended-A
+  128, 3, // U+0180 Latin Extended-B
+  208, 4, // U+0250 IPA Extensions
+  96, 5, // U+02B0 Spacing Modifier Letters
+  80, 6, // U+0300 Combining Diacritical Marks
+  112, 7, // U+0370 Greek and Coptic
+  144, 9, // U+0400 Cyrillic
+  256, 9, // U+0500 Cyrillic Supplement
+  48, 10, // U+0530 Armenian
+  96, 11, // U+0590 Hebrew
+  112, 13, // U+0600 Arabic
+  256, 71, // U+0700 Syriac
+  80, 13, // U+0750 Arabic Supplement
+  48, 72, // U+0780 Thaana
+  64, 14, // U+07C0 NKo
+  64, -1, // U+0800 No block
+  256, 15, // U+0900 Devanagari
+  128, 16, // U+0980 Bengali
+  128, 17, // U+0A00 Gurmukhi
+  128, 18, // U+0A80 Gujarati
+  128, 19, // U+0B00 Oriya
+  128, 20, // U+0B80 Tamil
+  128, 21, // U+0C00 Telugu
+  128, 22, // U+0C80 Kannada
+  128, 23, // U+0D00 Malayalam
+  128, 73, // U+0D80 Sinhala
+  128, 24, // U+0E00 Thai
+  128, 25, // U+0E80 Lao
+  128, 70, // U+0F00 Tibetan
+  256, 74, // U+1000 Myanmar
+  160, 26, // U+10A0 Georgian
+  96, 28, // U+1100 Hangul Jamo
+  256, 75, // U+1200 Ethiopic
+  384, 75, // U+1380 Ethiopic Supplement
+  32, 76, // U+13A0 Cherokee
+  96, 77, // U+1400 Unified Canadian Aboriginal Syllabics
+  640, 78, // U+1680 Ogham
+  32, 79, // U+16A0 Runic
+  96, 84, // U+1700 Tagalog
+  32, 84, // U+1720 Hanunoo
+  32, 84, // U+1740 Buhid
+  32, 84, // U+1760 Tagbanwa
+  32, 80, // U+1780 Khmer
+  128, 81, // U+1800 Mongolian
+  176, -1, // U+18B0 No block
+  80, 93, // U+1900 Limbu
+  80, 94, // U+1950 Tai Le
+  48, 95, // U+1980 New Tai Lue
+  96, 80, // U+19E0 Khmer Symbols
+  32, 96, // U+1A00 Buginese
+  32, -1, // U+1A20 No block
+  224, 27, // U+1B00 Balinese
+  128, 112, // U+1B80 Sundanese
+  64, -1, // U+1BC0 No block
+  64, 113, // U+1C00 Lepcha
+  80, 114, // U+1C50 Ol Chiki
+  48, -1, // U+1C80 No block
+  128, 4, // U+1D00 Phonetic Extensions
+  128, 4, // U+1D80 Phonetic Extensions Supplement
+  64, 6, // U+1DC0 Combining Diacritical Marks Supplement
+  64, 29, // U+1E00 Latin Extended Additional
+  256, 30, // U+1F00 Greek Extended
+  256, 31, // U+2000 General Punctuation
+  112, 32, // U+2070 Superscripts And Subscripts
+  48, 33, // U+20A0 Currency Symbols
+  48, 34, // U+20D0 Combining Diacritical Marks For Symbols
+  48, 35, // U+2100 Letterlike Symbols
+  80, 36, // U+2150 Number Forms
+  64, 37, // U+2190 Arrows
+  112, 38, // U+2200 Mathematical Operators
+  256, 39, // U+2300 Miscellaneous Technical
+  256, 40, // U+2400 Control Pictures
+  64, 41, // U+2440 Optical Character Recognition
+  32, 42, // U+2460 Enclosed Alphanumerics
+  160, 43, // U+2500 Box Drawing
+  128, 44, // U+2580 Block Elements
+  32, 45, // U+25A0 Geometric Shapes
+  96, 46, // U+2600 Miscellaneous Symbols
+  256, 47, // U+2700 Dingbats
+  192, 38, // U+27C0 Miscellaneous Mathematical Symbols-A
+  48, 37, // U+27F0 Supplemental Arrows-A
+  16, 82, // U+2800 Braille Patterns
+  256, 37, // U+2900 Supplemental Arrows-B
+  128, 38, // U+2980 Miscellaneous Mathematical Symbols-B
+  128, 38, // U+2A00 Supplemental Mathematical Operators
+  256, 37, // U+2B00 Miscellaneous Symbols and Arrows
+  256, 97, // U+2C00 Glagolitic
+  96, 29, // U+2C60 Latin Extended-C
+  32, 8, // U+2C80 Coptic
+  128, 26, // U+2D00 Georgian Supplement
+  48, 98, // U+2D30 Tifinagh
+  80, 75, // U+2D80 Ethiopic Extended
+  96, 9, // U+2DE0 Cyrillic Extended-A
+  32, 31, // U+2E00 Supplemental Punctuation
+  128, 59, // U+2E80 CJK Radicals Supplement
+  128, 59, // U+2F00 Kangxi Radicals
+  224, -1, // U+2FE0 No block
+  16, 59, // U+2FF0 Ideographic Description Characters
+  16, 48, // U+3000 CJK Symbols And Punctuation
+  64, 49, // U+3040 Hiragana
+  96, 50, // U+30A0 Katakana
+  96, 51, // U+3100 Bopomofo
+  48, 52, // U+3130 Hangul Compatibility Jamo
+  96, 59, // U+3190 Kanbun
+  16, 51, // U+31A0 Bopomofo Extended
+  32, 61, // U+31C0 CJK Strokes
+  48, 50, // U+31F0 Katakana Phonetic Extensions
+  16, 54, // U+3200 Enclosed CJK Letters And Months
+  256, 55, // U+3300 CJK Compatibility
+  256, 59, // U+3400 CJK Unified Ideographs Extension A
+  6592, 99, // U+4DC0 Yijing Hexagram Symbols
+  64, 59, // U+4E00 CJK Unified Ideographs
+  20992, 83, // U+A000 Yi Syllables
+  1168, 83, // U+A490 Yi Radicals
+  64, -1, // U+A4D0 No block
+  48, 12, // U+A500 Vai
+  320, 9, // U+A640 Cyrillic Extended-B
+  96, -1, // U+A6A0 No block
+  96, 5, // U+A700 Modifier Tone Letters
+  32, 29, // U+A720 Latin Extended-D
+  224, 100, // U+A800 Syloti Nagri
+  48, -1, // U+A830 No block
+  16, 53, // U+A840 Phags-pa
+  64, 115, // U+A880 Saurashtra
+  96, -1, // U+A8E0 No block
+  32, 116, // U+A900 Kayah Li
+  48, 117, // U+A930 Rejang
+  48, -1, // U+A960 No block
+  160, 118, // U+AA00 Cham
+  96, -1, // U+AA60 No block
+  416, 56, // U+AC00 Hangul Syllables
+  11184, -1, // U+D7B0 No block
+  80, 57, // U+D800 Non-Plane 0 *
+  2048, 60, // U+E000 Private Use Area (plane 0)
+  6400, 61, // U+F900 CJK Compatibility Ideographs
+  512, 62, // U+FB00 Alphabetic Presentation Forms
+  80, 63, // U+FB50 Arabic Presentation Forms-A
+  688, 91, // U+FE00 Variation Selectors
+  16, 65, // U+FE10 Vertical Forms
+  16, 64, // U+FE20 Combining Half Marks
+  16, 65, // U+FE30 CJK Compatibility Forms
+  32, 66, // U+FE50 Small Form Variants
+  32, 67, // U+FE70 Arabic Presentation Forms-B
+  144, 68, // U+FF00 Halfwidth And Fullwidth Forms
+  240, 69, // U+FFF0 Specials
+  16, 101, // U+10000 Linear B Syllabary
+  128, 101, // U+10080 Linear B Ideograms
+  128, 101, // U+10100 Aegean Numbers
+  64, 102, // U+10140 Ancient Greek Numbers
+  80, 119, // U+10190 Ancient Symbols
+  64, 120, // U+101D0 Phaistos Disc
+  48, -1, // U+10200 No block
+  128, 121, // U+10280 Lycian
+  32, 121, // U+102A0 Carian
+  64, -1, // U+102E0 No block
+  32, 85, // U+10300 Old Italic
+  48, 86, // U+10330 Gothic
+  32, -1, // U+10350 No block
+  48, 103, // U+10380 Ugaritic
+  32, 104, // U+103A0 Old Persian
+  64, -1, // U+103E0 No block
+  32, 87, // U+10400 Deseret
+  80, 105, // U+10450 Shavian
+  48, 106, // U+10480 Osmanya
+  48, -1, // U+104B0 No block
+  848, 107, // U+10800 Cypriot Syllabary
+  64, -1, // U+10840 No block
+  192, 58, // U+10900 Phoenician
+  32, 121, // U+10920 Lydian
+  32, -1, // U+10940 No block
+  192, 108, // U+10A00 Kharoshthi
+  96, -1, // U+10A60 No block
+  5536, 110, // U+12000 Cuneiform
+  1024, 110, // U+12400 Cuneiform Numbers and Punctuation
+  128, -1, // U+12480 No block
+  43904, 88, // U+1D000 Byzantine Musical Symbols
+  256, 88, // U+1D100 Musical Symbols
+  256, 88, // U+1D200 Ancient Greek Musical Notation
+  80, -1, // U+1D250 No block
+  176, 109, // U+1D300 Tai Xuan Jing Symbols
+  96, 111, // U+1D360 Counting Rod Numerals
+  32, -1, // U+1D380 No block
+  128, 89, // U+1D400 Mathematical Alphanumeric Symbols
+  1024, -1, // U+1D800 No block
+  6144, 122, // U+1F000 Mahjong Tiles
+  48, 122, // U+1F030 Domino Tiles
+  112, -1, // U+1F0A0 No block
+  3936, 59, // U+20000 CJK Unified Ideographs Extension B
+  42720, -1, // U+2A6E0 No block
+  20768, 61, // U+2F800 CJK Compatibility Ideographs Supplement
+  544, -1, // U+2FA20 No block
+  722400, 92, // U+E0000 Tags
+  128, -1, // U+E0080 No block
+  128, 91, // U+E0100 Variation Selectors Supplement
+  240, -1, // U+E01F0 No block
+  65040, 90, // U+F0000 Private Use (plane 15)
+  65534, -1, // U+FFFFE No block
+  2, 90, // U+100000 Private Use (plane 16)
+  65534, -1, // U+10FFFE No block
 ]
