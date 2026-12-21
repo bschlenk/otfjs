@@ -3,7 +3,7 @@
  * least `target`, or `items.length` if there is none.
  */
 export function lowerBound<T>(
-  items: T[],
+  items: readonly T[],
   target: number,
   key: (item: T) => number,
 ): number {

@@ -72,10 +72,11 @@ Following UFO answers questions about what belongs in the description and what i
 ### Order
 
 1. The glyph derive functions: `computeGlyfBounds`, `computeFontBounds`, `computeGlyfMaxp` and `compileHorizontalMetrics`.
-2. `compileCmap` (format 4, plus format 12 when a code point is above U+FFFF), and OS/2's fields that depend on glyphs (`xAvgCharWidth`, `usFirstCharIndex`, `usLastCharIndex`, Unicode ranges).
+2. `compileCmap` (format 4, plus format 12 when a code point is above U+FFFF), and OS/2's fields that depend on glyphs (`xAvgCharWidth`, `usFirstCharIndex`, `usLastCharIndex`, Unicode ranges). `compileCmap` returns a table object, not bytes, since nothing else has to be written with it. Format 4's segments are chosen to make it as small as possible. The code page bits are left for `compileFont`, which can start with zeros; the Unicode range bits aren't, since some Windows software uses them to decide which scripts a font covers.
 3. `FontSource` and `compileFont`, with a pixel font built from scratch as the end-to-end test.
 
 ## Current state
 
-- **Glyph derive functions:** implemented.
-- **Not started:** `compileCmap`, the OS/2 derive functions, `FontSource` and `compileFont`.
+- **Glyph derive functions:** implemented (#80).
+- **`compileCmap` and the OS/2 derive functions:** implemented.
+- **Not started:** `FontSource` and `compileFont`.

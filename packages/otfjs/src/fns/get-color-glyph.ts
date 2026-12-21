@@ -162,8 +162,7 @@ function visit(index: ColrIndex, paint: Paint): ColorLayer[] {
     }
 
     // A positive x angle tilts the y axis counter-clockwise, which is a
-    // negative CSS-style skew, so it's negated, as fontTools does in
-    // `PaintSkew.getTransform`
+    // negative CSS-style skew, so it's negated
     case 28:
     case 29: {
       const x = -paint.xSkewAngle * Math.PI

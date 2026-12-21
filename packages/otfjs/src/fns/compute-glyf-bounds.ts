@@ -2,6 +2,7 @@ import { flattenComposite } from '../glyf/glyf.composite.js'
 import { asGlyfTable } from '../glyf/glyf.table.js'
 import type { GlyfTable } from '../tables/glyf.js'
 import type { Glyf, GlyphBounds } from '../types.js'
+import { roundToUnit } from '../utils/math.js'
 
 /**
  * Each glyph's bounds, found from its points rather than the bounds it
@@ -42,14 +43,9 @@ function pointBounds(
   }
 
   return {
-    xMin: round(xMin),
-    yMin: round(yMin),
-    xMax: round(xMax),
-    yMax: round(yMax),
+    xMin: roundToUnit(xMin),
+    yMin: roundToUnit(yMin),
+    xMax: roundToUnit(xMax),
+    yMax: roundToUnit(yMax),
   }
-}
-
-// Halves round up, as fontTools rounds
-function round(n: number) {
-  return Math.floor(n + 0.5)
 }
