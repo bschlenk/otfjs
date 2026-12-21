@@ -55,8 +55,7 @@ function createGlyphIndexLookup(
   if (!isSymbol(record)) return (cp) => lookupCmapSubtable(subtable, cp)
 
   // Symbol fonts (e.g. Wingdings) map their characters into U+F020..F0FF,
-  // but text set in them uses U+0020..00FF, so try both, as HarfBuzz and
-  // Windows do.
+  // but text set in them uses U+0020..00FF, so try both.
   return (cp) =>
     lookupCmapSubtable(subtable, cp) ||
     (cp <= 0xff ? lookupCmapSubtable(subtable, 0xf000 + cp) : 0)

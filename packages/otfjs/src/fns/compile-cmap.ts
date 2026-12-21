@@ -30,7 +30,7 @@ interface Segment {
  * Code points up to U+FFFF go in a format 4 subtable, which every font
  * should have. If there are any above that, a format 12 subtable holds
  * all of them. Each is listed for both the Unicode and Windows platforms,
- * pointing to the same subtable, as fontmake writes them.
+ * pointing to the same subtable.
  */
 export function compileCmap(mapping: ReadonlyMap<number, number>): CmapTable {
   const codePoints: number[] = []

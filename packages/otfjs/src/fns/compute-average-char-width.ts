@@ -1,7 +1,7 @@
 /**
  * OS/2's `xAvgCharWidth`: the average of the glyphs' advance widths,
  * leaving out zero ones, as the spec says from OS/2 version 3 on. Halves
- * round up, as fontTools rounds. 0 if every advance is zero.
+ * round up. 0 if every advance is zero.
  */
 export function computeAverageCharWidth(
   advanceWidths: Iterable<number>,

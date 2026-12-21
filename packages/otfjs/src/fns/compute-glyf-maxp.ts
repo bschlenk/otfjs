@@ -32,7 +32,7 @@ interface Counts {
  *
  * The other maxp fields describe what the hinting programs need, like
  * stack and storage sizes, and only running the programs can tell. Keep
- * those from the font's maxp table, as fontTools does when it recalculates.
+ * those from the font's maxp table.
  *
  * Takes glyphs in glyph id order: an array, whose indexes are the ids, or
  * a glyf table read from a font.

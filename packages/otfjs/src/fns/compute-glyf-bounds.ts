@@ -49,7 +49,7 @@ function pointBounds(
   }
 }
 
-// Halves round up, as fontTools rounds
+// Halves round up
 function round(n: number) {
   return Math.floor(n + 0.5)
 }
