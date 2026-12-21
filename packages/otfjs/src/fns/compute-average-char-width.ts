@@ -1,3 +1,5 @@
+import { roundToUnit } from '../utils/math.js'
+
 /**
  * OS/2's `xAvgCharWidth`: the average of the glyphs' advance widths,
  * leaving out zero ones, as the spec says from OS/2 version 3 on. Halves
@@ -13,5 +15,5 @@ export function computeAverageCharWidth(
     total += width
     ++count
   }
-  return count === 0 ? 0 : Math.round(total / count)
+  return count === 0 ? 0 : roundToUnit(total / count)
 }
