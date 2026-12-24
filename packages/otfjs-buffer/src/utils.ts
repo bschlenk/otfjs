@@ -56,6 +56,16 @@ export function asUint8Array(
     : new Uint8Array(data, offset, length)
 }
 
+/** Return a copy of `data` after applying `edit` to a DataView over it. */
+export function copyWithEdits(
+  data: Uint8Array,
+  edit: (view: DataView) => void,
+): Uint8Array {
+  const copy = new Uint8Array(data)
+  edit(asDataView(copy))
+  return copy
+}
+
 /** Join byte arrays end to end into a new array. */
 export function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   let length = 0

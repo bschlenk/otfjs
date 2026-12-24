@@ -5,7 +5,7 @@
 // for the most part we can start with character == glyph (for this
 // font at least)
 
-import { asDataView, computeChecksum, Writer } from '@otfjs/buffer'
+import { computeChecksum, copyWithEdits, Writer } from '@otfjs/buffer'
 
 import { SfntVersion } from './enums.js'
 import { padToMultiple } from './utils/utils.js'
@@ -45,8 +45,7 @@ export function buildFont(props: {
     if (tag === 'head') {
       // the head table's checksumAdjustment field must be cleared before
       // we compute its checksum, without mutating the caller's buffer
-      headTable = new Uint8Array(table)
-      asDataView(headTable).setUint32(8, 0)
+      headTable = copyWithEdits(table, (view) => view.setUint32(8, 0))
       table = headTable
       headOffset = offset
     }
