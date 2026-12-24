@@ -35,17 +35,19 @@ export function buildFont(props: {
   writer.u16(numTables * 16 - searchRange)
 
   let headOffset = 0
+  let headTable: Uint8Array | undefined
 
   for (const tag of tags) {
-    const table = props.tables[tag]
+    let table = props.tables[tag]
     const offset = tableOffset
     const length = table.byteLength
 
     if (tag === 'head') {
       // the head table's checksumAdjustment field must be cleared before
-      // we compute its checksum
-      const data = asDataView(table)
-      data.setUint32(8, 0)
+      // we compute its checksum, without mutating the caller's buffer
+      headTable = new Uint8Array(table)
+      asDataView(headTable).setUint32(8, 0)
+      table = headTable
       headOffset = offset
     }
 
@@ -59,12 +61,14 @@ export function buildFont(props: {
   }
 
   for (const tag of tags) {
-    const table = props.tables[tag]
+    const table = tag === 'head' && headTable ? headTable : props.tables[tag]
     writer.buffer(table, 4)
   }
 
-  const checksum = writer.checksum()
-  writer.at(headOffset + 8, (w) => w.u32(0xb1b0afba - checksum))
+  if (headOffset > 0) {
+    const checksum = writer.checksum()
+    writer.at(headOffset + 8, (w) => w.u32((0xb1b0afba - checksum) >>> 0))
+  }
 
   return writer.toBuffer()
 }

@@ -22,7 +22,7 @@ export interface PostTable01 {
   maxMemType1: number
 }
 
-export interface PostTable02 {
+export interface RawPostTable02 {
   version: 0x00020000
   /** Italic angle in counter-clockwise degrees from the vertical (fixed-point 16.16) */
   italicAngle: number
@@ -41,6 +41,7 @@ export interface PostTable02 {
   /** Maximum memory usage when an OpenType font is downloaded as a Type 1 font */
   maxMemType1: number
   glyphNameIndexes: number[]
+  stringData: Uint8Array
 }
 
 export interface PostTable03 {
@@ -63,9 +64,9 @@ export interface PostTable03 {
   maxMemType1: number
 }
 
-export type PostTable = PostTable01 | PostTable02 | PostTable03
+export type RawPostTable = PostTable01 | RawPostTable02 | PostTable03
 
-export function readPostTable(r_: Reader): PostTable {
+export function readRawPostTable(r_: Reader): RawPostTable {
   const version = r_.u32()
   switch (version) {
     case 0x00010000: {
@@ -100,6 +101,7 @@ export function readPostTable(r_: Reader): PostTable {
       const maxMemType1 = r_.u32()
       const numGlyphs = r_.u16()
       const glyphNameIndexes = r_.array(numGlyphs, (r_) => r_.u16())
+      const stringData = r_.u8Array()
       return {
         version,
         italicAngle,
@@ -111,6 +113,7 @@ export function readPostTable(r_: Reader): PostTable {
         minMemType1,
         maxMemType1,
         glyphNameIndexes,
+        stringData,
       }
     }
     case 0x00030000: {
@@ -135,11 +138,11 @@ export function readPostTable(r_: Reader): PostTable {
       }
     }
     default:
-      throw new Error(`Unknown PostTable version: ${toHex(version, 4)}`)
+      throw new Error(`Unknown RawPostTable version: ${toHex(version, 4)}`)
   }
 }
 
-export function writePostTable(d_: PostTable): Uint8Array {
+export function writeRawPostTable(d_: RawPostTable): Uint8Array {
   switch (d_.version) {
     case 0x00010000: {
       const w_ = new Writer(32)
@@ -155,7 +158,9 @@ export function writePostTable(d_: PostTable): Uint8Array {
       return w_.toBuffer()
     }
     case 0x00020000: {
-      const w_ = new Writer(34 + d_.glyphNameIndexes.length * 2)
+      const w_ = new Writer(
+        34 + d_.glyphNameIndexes.length * 2 + d_.stringData.length,
+      )
       w_.u32(d_.version)
       w_.i32(d_.italicAngle)
       w_.i16(d_.underlinePosition)
@@ -167,6 +172,7 @@ export function writePostTable(d_: PostTable): Uint8Array {
       w_.u32(d_.maxMemType1)
       w_.u16(d_.glyphNameIndexes.length)
       w_.array('u16', d_.glyphNameIndexes)
+      w_.buffer(d_.stringData)
       return w_.toBuffer()
     }
     case 0x00030000: {
@@ -183,6 +189,6 @@ export function writePostTable(d_: PostTable): Uint8Array {
       return w_.toBuffer()
     }
     default:
-      throw new Error(`Unknown PostTable version`)
+      throw new Error(`Unknown RawPostTable version`)
   }
 }
