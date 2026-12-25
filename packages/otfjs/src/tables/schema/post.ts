@@ -27,12 +27,15 @@ const baseFields = {
   ),
 }
 
-export const PostTable = s.versioned('PostTable', s.u32(), {
+// Format 2's Pascal string data is kept raw here; post.ts resolves glyph
+// names through the 258 standard Macintosh names and the trailing strings.
+export const RawPostTable = s.versioned('RawPostTable', s.u32(), {
   [0x00010000]: s.struct('PostTable01', baseFields),
-  [0x00020000]: s.struct('PostTable02', {
+  [0x00020000]: s.struct('RawPostTable02', {
     ...baseFields,
     numGlyphs: s.u16('Number of glyphs in the font'),
     glyphNameIndexes: s.array('numGlyphs', s.u16()),
+    stringData: s.bytes(s.toEnd),
   }),
   [0x00030000]: s.struct('PostTable03', baseFields),
 })
